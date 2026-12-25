@@ -10,7 +10,7 @@
 [![License](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 [![Release](https://img.shields.io/github/v/release/Frost819/newBV?label=release&logo=github)](../../releases)
 
-**本仓库为个人维护副本，不设置中国大陆地区使用限制。**
+**本仓库为个人维护副本个人自用后续可能不维护，不设置中国大陆地区使用限制。**
 
 </div>
 
