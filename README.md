@@ -75,11 +75,17 @@ newBV 是基于 [BV](https://github.com/aaa1115910/bv) 重构的 [哔哩哔哩](
 - [AGENTS.md](AGENTS.md) — AI 协作开发规范（架构决策、代码规范、测试策略、踩坑经验）
 - [更新日志](../../releases) — 各版本发布说明与 APK 下载
 
-## 致谢
+## 来源与致谢
+- 本次构建源码来源：flynnfcl/newBV
+  https://github.com/flynnfcl/newBV
+- 上游重构项目：Frost819/newBV
+  https://github.com/Frost819/newBV
+- 原项目：aaa1115910/bv
+  https://github.com/aaa1115910/bv
+- 弹幕渲染引擎：akdanmaku
+- 开源协议：MIT License，原版权归 aaa1115910、Frost819 所有
 
-- [aaa1115910/bv](https://github.com/aaa1115910/bv) — 本项目源自 BV 的重构
-- [cat3399/blbl](https://github.com/cat3399/blbl) — 部分实现（弹幕分段加载等）参考 / 移植自该项目
-- [akdanmaku](https://github.com/Frost819/AkDanmaku) — 弹幕渲染引擎
+本仓库仅为个人学习、测试用途的副本与自行编译发布，非官方版本，与哔哩哔哩官方无关。
 
 ## License
 
