@@ -83,10 +83,11 @@ newBV 是基于 [BV](https://github.com/aaa1115910/bv) 重构的 [哔哩哔哩](
 - 原项目：aaa1115910/bv
   https://github.com/aaa1115910/bv
 - 弹幕渲染引擎：akdanmaku
-- 开源协议：MIT License，原版权归 aaa1115910、Frost819 所有
+- 开源协议：MIT License原版权归 aaa1115910、Frost819、flynnfcl 所有
 
 本仓库仅为个人学习、测试用途的副本与自行编译发布，非官方版本，与哔哩哔哩官方无关。
 
 ## License
 
 [MIT](LICENSE) © aaa1115910, Frost819
+，
