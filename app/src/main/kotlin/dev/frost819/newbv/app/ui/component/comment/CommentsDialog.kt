@@ -47,6 +47,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,21 +100,16 @@ enum class CommentDialogMode {
 
 /**
  * 评论弹窗 LazyColumn 的扁平化行模型。
- *
- * 主评论、楼中楼回复与各自分页 footer 使用稳定 key，便于分页追加时维持焦点与滚动位置。
  */
 private sealed interface CommentRow {
-    /** 稳定且全局唯一的 LazyColumn key。 */
     val key: String
 
-    /** 主评论行。 */
     data class MainComment(
         val comment: Comment,
     ) : CommentRow {
         override val key: String get() = "comment:${comment.rpid}"
     }
 
-    /** 楼中楼回复行（收起态预览与展开后的分页回复共用同一套渲染）。 */
     data class Reply(
         val rootRpid: Long,
         val comment: Comment,
@@ -121,27 +117,17 @@ private sealed interface CommentRow {
         override val key: String get() = "reply:$rootRpid:${comment.rpid}"
     }
 
-    /** 某个根评论的楼中楼分页 footer。 */
     data class ReplyFooter(
         val rootRpid: Long,
     ) : CommentRow {
         override val key: String get() = "reply-footer:$rootRpid"
     }
 
-    /** 主评论分页 footer。 */
     data object MainFooter : CommentRow {
         override val key: String get() = "comment-footer"
     }
 }
 
-/**
- * 将当前排序的评论分页状态扁平化为 LazyColumn 行。
- *
- * 楼中楼收起时展示接口自带的预览（条数已由数据层限制）；展开后替换为真实分页回复
- * 与 footer，footer 内的「更多」按钮每次触发一页加载（不随滚动自动加载）。
- *
- * @param commentList 当前排序的评论分页状态
- */
 private fun buildCommentRows(commentList: CommentListState): List<CommentRow> =
     buildList {
         commentList.comments.forEach { root ->
@@ -159,7 +145,6 @@ private fun buildCommentRows(commentList: CommentListState): List<CommentRow> =
                         replyList.hasMore
                 if (showFooter) add(CommentRow.ReplyFooter(root.rpid))
             } else if (root.replyCount > 0) {
-                // 收起态直接展示接口预览，避免为预览额外请求第一页
                 commentList.replyPreview(root.rpid).forEach { preview ->
                     add(CommentRow.Reply(rootRpid = root.rpid, comment = preview))
                 }
@@ -169,19 +154,11 @@ private fun buildCommentRows(commentList: CommentListState): List<CommentRow> =
     }
 
 /**
- * 视频评论弹窗。
+ * 视频评论弹窗（BT 风格半透明侧栏版）。
  *
- * 详情页和播放器共用该组件，不创建独立评论路由。主评论热门/最新各自缓存，楼中楼
- * 默认收起；展开时加载第一页，后续分页由 footer 的「更多」按钮手动触发，不随滚动
- * 自动加载。
- *
- * @param aid 视频 AV 号
- * @param mode 弹窗展示模式
- * @param viewModel 评论状态 ViewModel
- * @param onDismiss 关闭回调
- * @param onShortcutAction 弹窗内自定义快捷键动作回调，返回 true 表示已处理；
- *   为 null 时（如详情页）不拦截任何按键。Dialog 是独立窗口，按键不会回到播放器根节点，
- *   需要由弹窗自行识别才能实现「同一个键再次按下关闭」。
+ * 新增参数带默认值，不破坏现有调用：
+ * @param widthFraction 评论区宽度占屏幕宽度的比例，建议 0.32f~0.92f
+ * @param backgroundAlpha 评论面板背景不透明度，建议 0.35f~1f
  */
 @Composable
 fun CommentsDialog(
@@ -190,11 +167,18 @@ fun CommentsDialog(
     viewModel: CommentViewModel,
     onDismiss: () -> Unit,
     onShortcutAction: ((PlayerCustomShortcutAction) -> Boolean)? = null,
+    widthFraction: Float = if (mode == CommentDialogMode.Player) 0.54f else 0.72f,
+    backgroundAlpha: Float = 0.86f,
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     var imageViewerPictures by remember { mutableStateOf<List<String>?>(null) }
     var imageViewerIndex by remember { mutableIntStateOf(0) }
+
+    val configuration = LocalConfiguration.current
+    val safeWidthFraction = widthFraction.coerceIn(0.32f, 0.92f)
+    val panelWidth = (configuration.screenWidthDp * safeWidthFraction).dp
+    val safeBackgroundAlpha = backgroundAlpha.coerceIn(0.35f, 1f)
 
     LaunchedEffect(aid) {
         viewModel.load(aid)
@@ -224,7 +208,7 @@ fun CommentsDialog(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.62f))
+                    .background(Color.Black.copy(alpha = 0.18f))
                     .then(
                         if (onShortcutAction != null) {
                             Modifier.playerCustomShortcutKeyInterceptor(onShortcutAction)
@@ -238,12 +222,15 @@ fun CommentsDialog(
                     Modifier
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight()
-                        .width(if (mode == CommentDialogMode.Player) 520.dp else 680.dp)
+                        .width(panelWidth)
                         .focusRequester(focusRequester),
                 shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
                 colors =
                     SurfaceDefaults.colors(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor =
+                            MaterialTheme.colorScheme.surface.copy(
+                                alpha = safeBackgroundAlpha,
+                            ),
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     ),
             ) {
@@ -261,6 +248,7 @@ fun CommentsDialog(
                         imageViewerPictures = pictures
                         imageViewerIndex = index
                     },
+                    backgroundAlpha = safeBackgroundAlpha,
                 )
             }
 
@@ -288,23 +276,19 @@ private fun CommentsContent(
     onLoadMoreReplies: (Long) -> Unit,
     onToggleLike: (Long) -> Unit,
     onImageClick: (List<String>, Int) -> Unit,
+    backgroundAlpha: Float = 0.86f,
 ) {
-    // 热门与最新各自维护滚动状态：共用一个 LazyListState 时，Compose 会按首个可见 item 的
-    // key 在新列表中重新定位，导致切换排序后上一条排序的评论被锚定在顶部
     val hotListState = rememberLazyListState()
     val latestListState = rememberLazyListState()
     val listState = if (state.sort == CommentSort.Hot) hotListState else latestListState
     val rows = remember(state.commentList) { buildCommentRows(state.commentList) }
-
-    // 评论文本展开状态：纯 UI 态，按 rpid 记录，切换排序/分页重排时保持
     val expandedCommentIds = remember { mutableStateMapOf<Long, Boolean>() }
+    val cardAlpha = (backgroundAlpha * 0.92f).coerceIn(0.35f, 0.98f)
 
-    /** 切换单条评论正文的展开/收起状态。 */
     fun toggleCommentText(rpid: Long) {
         expandedCommentIds[rpid] = expandedCommentIds[rpid] != true
     }
 
-    // 主评论滚动接近末尾时自动加载下一页
     LaunchedEffect(listState, state.hasMore, state.loadingMore, state.loadMoreError, rows.size) {
         snapshotFlow {
             listState.layoutInfo.visibleItemsInfo
@@ -322,22 +306,36 @@ private fun CommentsContent(
             }
     }
 
-    // 楼中楼分页不随滚动自动加载：由 footer 的「更多」按钮手动触发，避免展开后
-    // 一次性拉取全部回复（也便于用户按需控制请求）
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                modifier = Modifier.weight(1f),
+                text = "评论${state.total.takeIf { it > 0 }?.let { " ($it)" } ?: ""}",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            DialogActionButton(
+                text = "刷新",
+                icon = Icons.Outlined.Refresh,
+                onClick = onRefresh,
+            )
+        }
 
-    Column(modifier = Modifier.fillMaxSize().padding(20.dp)) {
-        Text(
-            text = "评论${state.total.takeIf { it > 0 }?.let { " ($it)" } ?: ""}",
-            style = MaterialTheme.typography.headlineSmall,
-        )
+        Spacer(Modifier.height(10.dp))
 
         Row(
-            modifier = Modifier.padding(vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             SortButton(CommentSort.Hot, state.sort, onSortChange)
             SortButton(CommentSort.Latest, state.sort, onSortChange)
         }
+
+        Spacer(Modifier.height(10.dp))
 
         when {
             state.loading -> {
@@ -345,6 +343,7 @@ private fun CommentsContent(
                     Text("评论加载中…")
                 }
             }
+
             state.error && state.comments.isEmpty() -> {
                 val retryFocusRequester = remember { FocusRequester() }
                 LaunchedEffect(Unit) {
@@ -363,11 +362,13 @@ private fun CommentsContent(
                     }
                 }
             }
+
             state.comments.isEmpty() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("暂无评论")
                 }
             }
+
             else -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -393,8 +394,10 @@ private fun CommentsContent(
                                     onToggleReplies = { onToggleReplies(rpid) },
                                     onToggleLike = { onToggleLike(rpid) },
                                     onImageClick = onImageClick,
+                                    cardBackgroundAlpha = cardAlpha,
                                 )
                             }
+
                             is CommentRow.Reply -> {
                                 val comment = row.comment
                                 val rpid = comment.rpid
@@ -405,8 +408,10 @@ private fun CommentsContent(
                                     onToggleTextExpand = { toggleCommentText(rpid) },
                                     onToggleLike = { onToggleLike(rpid) },
                                     onImageClick = onImageClick,
+                                    cardBackgroundAlpha = cardAlpha,
                                 )
                             }
+
                             is CommentRow.ReplyFooter -> {
                                 state.commentList.replyList(row.rootRpid)?.let { replyList ->
                                     ReplyFooterRow(
@@ -416,6 +421,7 @@ private fun CommentsContent(
                                     )
                                 }
                             }
+
                             CommentRow.MainFooter -> {
                                 Column(
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -445,11 +451,6 @@ private fun CommentsContent(
     }
 }
 
-/**
- * 楼中楼回复卡片（已加载回复与收起态预览共用）。
- *
- * 回复行统一紧凑样式、带左缩进，且不展示「回复」展开按钮。
- */
 @Composable
 private fun ReplyCommentCard(
     comment: Comment,
@@ -458,6 +459,7 @@ private fun ReplyCommentCard(
     onToggleTextExpand: () -> Unit,
     onToggleLike: () -> Unit,
     onImageClick: (List<String>, Int) -> Unit,
+    cardBackgroundAlpha: Float = 0.92f,
 ) {
     CommentCard(
         comment = comment,
@@ -472,18 +474,10 @@ private fun ReplyCommentCard(
         onToggleLike = onToggleLike,
         onImageClick = onImageClick,
         indent = REPLY_INDENT,
+        cardBackgroundAlpha = cardBackgroundAlpha,
     )
 }
 
-/**
- * 单条评论卡片。
- *
- * 主评论与楼中楼回复共用；[showReplyButton] 为 false 时（回复行）不展示回复展开按钮。
- * 评论文本超出最大行数时可展开全文，仅在实际溢出时展示"展开/收起"按钮。
- *
- * @param previewReplyCount 收起态已经展示的楼中楼预览条数；大于 0 时回复按钮文案
- *   变为「共 N 条回复」，提示点击后进入完整分页列表
- */
 @Composable
 internal fun CommentCard(
     comment: Comment,
@@ -499,8 +493,8 @@ internal fun CommentCard(
     onImageClick: (List<String>, Int) -> Unit,
     indent: Dp = 0.dp,
     previewReplyCount: Int = 0,
+    cardBackgroundAlpha: Float = 0.92f,
 ) {
-    // 记录文本在折叠状态下是否溢出；溢出过一次后按钮常驻，避免展开后回落到 false 导致按钮消失
     var isTextOverflowing by remember(comment.rpid) { mutableStateOf(false) }
     val textMaxLines =
         when {
@@ -508,13 +502,18 @@ internal fun CommentCard(
             compact -> 4
             else -> 8
         }
+
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .padding(start = indent)
                 .clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .background(
+                    MaterialTheme.colorScheme.surfaceVariant.copy(
+                        alpha = cardBackgroundAlpha.coerceIn(0.25f, 0.98f),
+                    ),
+                )
                 .padding(12.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -524,6 +523,7 @@ internal fun CommentCard(
                 modifier = Modifier.size(if (compact) 32.dp else 40.dp).clip(MaterialTheme.shapes.small),
                 contentScale = ContentScale.Crop,
             )
+
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -546,14 +546,18 @@ internal fun CommentCard(
                         )
                     }
                 }
+
                 Text(
                     text = comment.message,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = textMaxLines,
                     overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { result -> if (result.hasVisualOverflow) isTextOverflowing = true },
+                    onTextLayout = { result ->
+                        if (result.hasVisualOverflow) isTextOverflowing = true
+                    },
                     modifier = Modifier.padding(top = 4.dp).animateContentSize(),
                 )
+
                 if (comment.pictures.isNotEmpty()) {
                     Row(
                         modifier = Modifier.padding(top = 6.dp),
@@ -592,6 +596,7 @@ internal fun CommentCard(
                         }
                     }
                 }
+
                 Row(
                     modifier = Modifier.padding(top = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -603,12 +608,12 @@ internal fun CommentCard(
                         onClick = onToggleLike,
                         enabled = !isLiking,
                     )
+
                     if (showReplyButton) {
                         val replyActionText =
                             when {
                                 isLoadingReplies -> "加载中"
                                 isExpanded -> "收起"
-                                // 收起态已有接口预览时，点击按钮进入完整分页列表
                                 previewReplyCount > 0 -> "共 ${comment.replyCount} 条回复"
                                 else -> "回复 ${comment.replyCount}"
                             }
@@ -619,6 +624,7 @@ internal fun CommentCard(
                             enabled = !isLoadingReplies,
                         )
                     }
+
                     if (isTextOverflowing) {
                         DialogActionButton(
                             text = if (isTextExpanded) "收起" else "展开",
@@ -632,12 +638,6 @@ internal fun CommentCard(
     }
 }
 
-/**
- * 楼中楼分页 footer。
- *
- * 第一页由展开自动加载，后续页仅在用户点击「更多」时加载一页，
- * 加载中/失败分别展示状态与重试入口。
- */
 @Composable
 internal fun ReplyFooterRow(
     replyList: ReplyListState,
@@ -658,6 +658,7 @@ internal fun ReplyFooterRow(
                 )
                 DialogActionButton(text = "重试", icon = Icons.Outlined.Refresh, onClick = onRetry)
             }
+
             replyList.loadMoreError -> {
                 Text(
                     text = "加载失败",
@@ -666,9 +667,11 @@ internal fun ReplyFooterRow(
                 )
                 DialogActionButton(text = "重试", icon = Icons.Outlined.Refresh, onClick = onLoadMore)
             }
+
             replyList.initialLoading || replyList.loadingMore -> {
                 Text(text = "回复加载中…", style = MaterialTheme.typography.labelMedium)
             }
+
             else -> {
                 DialogActionButton(text = "更多回复", icon = Icons.Outlined.ExpandMore, onClick = onLoadMore)
             }
@@ -685,21 +688,17 @@ private fun SortButton(
     Surface(
         modifier = Modifier.touchClickable(onClick = { onClick(sort) }),
         onClick = { onClick(sort) },
-        shape = ClickableSurfaceDefaults.shape(shape = MaterialTheme.shapes.small),
+        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(18.dp)),
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor =
-                    if (sort ==
-                        selected
-                    ) {
+                    if (sort == selected) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
-                        MaterialTheme.colorScheme.surfaceVariant
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
                     },
                 contentColor =
-                    if (sort ==
-                        selected
-                    ) {
+                    if (sort == selected) {
                         MaterialTheme.colorScheme.onPrimaryContainer
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -710,7 +709,7 @@ private fun SortButton(
                 focusedBorder =
                     Border(
                         border = androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.border),
-                        shape = MaterialTheme.shapes.small,
+                        shape = RoundedCornerShape(18.dp),
                     ),
             ),
     ) {
@@ -751,17 +750,6 @@ private fun DialogActionButton(
     }
 }
 
-/**
- * 图片查看覆盖层。
- *
- * 使用独立 Dialog 创建独立焦点窗口，D-Pad 左右翻页，上下键被消费以避免焦点逃逸，
- * 关闭后回到评论列表的缩略图焦点。
- *
- * @param pictures 图片 URL 列表
- * @param currentIndex 当前显示的图片索引
- * @param onDismiss 关闭回调
- * @param onIndexChange 图片切换回调
- */
 @Composable
 private fun CommentImageOverlay(
     pictures: List<String>,
@@ -795,10 +783,12 @@ private fun CommentImageOverlay(
                                 onIndexChange(currentIndex - 1)
                                 true
                             }
+
                             event.isDpadRight() && currentIndex < pictures.lastIndex -> {
                                 onIndexChange(currentIndex + 1)
                                 true
                             }
+
                             event.isDpadUp() || event.isDpadDown() -> true
                             else -> false
                         }
@@ -897,7 +887,7 @@ private fun CommentsContentPreview() {
                     commentLists =
                         mapOf(
                             CommentSort.Hot to
-                                dev.frost819.newbv.app.viewmodel.comment.CommentListState(
+                                CommentListState(
                                     comments = comments,
                                     page = 1,
                                     total = 328,
@@ -916,6 +906,7 @@ private fun CommentsContentPreview() {
             onLoadMoreReplies = {},
             onToggleLike = {},
             onImageClick = { _, _ -> },
+            backgroundAlpha = 0.86f,
         )
     }
 }
