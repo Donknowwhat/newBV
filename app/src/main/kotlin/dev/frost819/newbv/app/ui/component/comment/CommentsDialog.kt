@@ -1441,7 +1441,7 @@ private fun SmallActionButton(
                 .clip(shape)
                 .background(if (focused) FocusBlueCard else Color.Transparent)
                 .onFocusChanged { focused = it.isFocused }
-                .touchClickable(onClick = onClick, enabled = enabled)
+                .then(if (enabled) Modifier.touchClickable(onClick = onClick) else Modifier)
                 .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
         Row(
