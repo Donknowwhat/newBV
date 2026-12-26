@@ -10,15 +10,8 @@
 [![License](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 [![Release](https://img.shields.io/github/v/release/Frost819/newBV?label=release&logo=github)](../../releases)
 
-**本仓库为个人维护副本个人自用后续可能不维护，不设置中国大陆地区使用限制。**
+**本仓库为个人维护副本个人自用后续可能不维护，此项目仅供学习使用，请在24小时后删除。**
 
-</div>
-
----
-
-本副本基于 [Frost819/newBV](https://github.com/Frost819/newBV)，保留上游提交历史及 MIT 许可证。
-经核查，当前上游源码未发现针对中国大陆用户的客户端地区拦截；本次修改移除了 README 中的地区使用限制声明。
-实际内容可用性仍取决于哔哩哔哩服务端的账号权限、内容授权和网络情况。
 
 newBV 是基于 [BV](https://github.com/aaa1115910/bv) 重构的 [哔哩哔哩](https://www.bilibili.com) 第三方 `Android TV`
 客户端，使用 `Jetpack Compose` 开发，支持 `Android 5.0+`（minSdk 21）。
@@ -39,7 +32,8 @@ newBV 是基于 [BV](https://github.com/aaa1115910/bv) 重构的 [哔哩哔哩](
 - **视频卡片已播进度条**：历史 / 稍后再看 / UP 主页卡片显示观看进度
 - **播放器增强**：点赞·投币·收藏快捷键（长按一键三连）、同时观看人数、自定义快捷键触发提示、起播自动降档与线路切换提示、打开详情 / UP 主空间返回后续播、弹幕分段加载（基于AkDanmaku自研 `danmaku-engine`）
 - **诊断与崩溃**：关键操作诊断日志 + 局域网日志网页端；本地崩溃日志 + 可选自建端点上报
-
+-**空降助手**：在设置中可以查看到
+  -**全新的播放器设置**：让播放器设置看得更顺眼
 ### 架构
 
 - 单 Activity + Navigation-Compose
@@ -84,7 +78,6 @@ newBV 是基于 [BV](https://github.com/aaa1115910/bv) 重构的 [哔哩哔哩](
   https://github.com/aaa1115910/bv
 - 弹幕渲染引擎：akdanmaku
 - 开源协议：MIT License原版权归 aaa1115910、Frost819、flynnfcl 所有
-
 本仓库仅为个人学习、测试用途的副本与自行编译发布，非官方版本，与哔哩哔哩官方无关。
 
 ## License
