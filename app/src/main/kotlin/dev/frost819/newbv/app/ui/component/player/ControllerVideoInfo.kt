@@ -65,39 +65,6 @@ import dev.frost819.newbv.core.focus.touchClickable
 import dev.frost819.newbv.core.theme.BVTheme
 import kotlinx.coroutines.delay
 
-/**
- * 播放器控制器信息层。
- *
- * 包含顶部标题+时钟和底部进度条+操作按钮两部分。
- * 通过 [AnimatedVisibility] 控制进出场动画。
- *
- * @param modifier 修饰符
- * @param show 是否显示
- * @param isSeeking 是否正在 seek
- * @param goTime seek 预览位置（毫秒）
- * @param seekerState 进度条状态
- * @param title 视频标题
- * @param clock 时钟（hour, minute）
- * @param onlineWatching 同时观看人数文案（空串时不显示）
- * @param videoShot 缩略图数据（为 null 时不显示预览）
- * @param videoShotCache 缩略图缓存
- * @param isPgc 是否来自番剧（为 true 时隐藏详情/UP/相关视频按钮）
- * @param danmakuEnabled 弹幕是否开启
- * @param isLooping 是否循环播放
- * @param onDirectionLeft seek 左移回调
- * @param onDirectionRight seek 右移回调
- * @param onSeekGoTime 确认 seek 回调
- * @param onSeekToPosition 触屏拖拽/点击进度条时 seek 到指定位置（毫秒）
- * @param onPlayPause 播放/暂停回调
- * @param onDanmakuSwitchChange 弹幕开关回调
- * @param onShowSettings 打开设置回调
- * @param onShowRelatedVideos 打开相关视频回调
- * @param onGoToVideoInfo 跳转视频详情回调
- * @param onToggleLoop 切换循环回调
- * @param onGoToUpPage 跳转 UP 主页面回调
- * @param onShowInteraction 打开视频交互弹窗回调
- * @param onShowComments 打开评论弹窗回调
- */
 @Composable
 fun ControllerVideoInfo(
     modifier: Modifier = Modifier,
@@ -177,11 +144,6 @@ fun ControllerVideoInfo(
     }
 }
 
-/**
- * 控制器顶部信息（标题 + 同时观看人数 + 时钟）。
- *
- * @param onlineWatching 同时观看人数文案（服务端预格式化，如 "9.4万+"），空串时不显示
- */
 @Composable
 fun ControllerVideoInfoTop(
     modifier: Modifier = Modifier,
@@ -231,7 +193,6 @@ fun ControllerVideoInfoTop(
             Clock(hour = clock.first, minute = clock.second)
         }
         if (onlineWatching.isNotEmpty()) {
-            // 同时观看人数 meta 行（标题下方小字，参考 Web 端样式）
             Row(
                 modifier = Modifier.padding(top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -256,9 +217,6 @@ fun ControllerVideoInfoTop(
     }
 }
 
-/**
- * 控制器底部信息（缩略图预览 + 时间 + 进度条 + 操作按钮）。
- */
 @Composable
 fun ControllerVideoInfoBottom(
     modifier: Modifier = Modifier,
@@ -304,7 +262,6 @@ fun ControllerVideoInfoBottom(
             ),
         verticalArrangement = Arrangement.Bottom,
     ) {
-        // Seek 缩略图预览
         if (isSeeking && videoShot != null) {
             VideoShot(
                 modifier = Modifier.padding(horizontal = 48.dp),
@@ -316,9 +273,9 @@ fun ControllerVideoInfoBottom(
             )
         }
 
-        // 时间显示
         Row(modifier = Modifier.fillMaxWidth()) {
-            val timeText = if (isSeeking) goTime.formatHourMinSec() else seekerState.currentTime.formatHourMinSec()
+            val timeText =
+                if (isSeeking) goTime.formatHourMinSec() else seekerState.currentTime.formatHourMinSec()
             Text(
                 modifier = Modifier.padding(bottom = 2.dp, start = 24.dp),
                 text = "$timeText / ${seekerState.totalDuration.formatHourMinSec()}",
@@ -327,11 +284,14 @@ fun ControllerVideoInfoBottom(
             )
         }
 
-        // Seek bar（可聚焦，处理方向键 + 触屏拖拽）
+        // 只改进度条：设置菜单打开时右侧缩进 LocalMenuReservedEndWidth.current
         Row(
             modifier =
                 Modifier
-                    .padding(horizontal = 24.dp)
+                    .padding(
+                        start = 24.dp,
+                        end = 24.dp + LocalMenuReservedEndWidth.current,
+                    )
                     .border(
                         width = 1.dp,
                         color =
@@ -341,7 +301,8 @@ fun ControllerVideoInfoBottom(
                         shape =
                             androidx.compose.foundation.shape
                                 .RoundedCornerShape(8.dp),
-                    ).focusable()
+                    )
+                    .focusable()
                     .focusRequester(seekFocusRequester)
                     .pointerInput(seekerState.totalDuration) {
                         awaitEachGesture {
@@ -358,7 +319,6 @@ fun ControllerVideoInfoBottom(
                                 val w = this.size.width.toFloat()
 
                                 if (!change.pressed) {
-                                    // 手指抬起：seek 到最终位置
                                     if (w > 0 && seekerState.totalDuration > 0) {
                                         val ratio = (change.position.x / w).coerceIn(0f, 1f)
                                         val targetTime = (ratio * seekerState.totalDuration).toLong()
@@ -369,7 +329,6 @@ fun ControllerVideoInfoBottom(
                                 }
 
                                 if (change.positionChanged()) {
-                                    // 拖拽中：持续 seek 到触摸位置
                                     if (w > 0 && seekerState.totalDuration > 0) {
                                         val ratio = (change.position.x / w).coerceIn(0f, 1f)
                                         val targetTime = (ratio * seekerState.totalDuration).toLong()
@@ -379,7 +338,8 @@ fun ControllerVideoInfoBottom(
                                 }
                             }
                         }
-                    }.onKeyEvent {
+                    }
+                    .onKeyEvent {
                         when (it.key) {
                             Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
                                 if (it.type == KeyEventType.KeyUp) return@onKeyEvent true
@@ -407,7 +367,8 @@ fun ControllerVideoInfoBottom(
 
                             else -> false
                         }
-                    }.onFocusChanged { isSeekFocused = it.isFocused },
+                    }
+                    .onFocusChanged { isSeekFocused = it.isFocused },
         ) {
             VideoProgressSeek(
                 modifier = Modifier.focusable().fillMaxWidth(),
@@ -418,7 +379,7 @@ fun ControllerVideoInfoBottom(
             )
         }
 
-        // 操作按钮行
+        // 操作按钮行：保持原样，不随设置面板缩进
         val icons =
             buildList {
                 add(ControllerIcon(R.drawable.play_pause_24px, "播放/暂停", onPlayPause))
@@ -470,7 +431,8 @@ fun ControllerVideoInfoBottom(
                             return@onKeyEvent true
                         }
                         false
-                    }.padding(horizontal = 24.dp, vertical = 8.dp),
+                    }
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start),
         ) {
             icons.forEach { item ->
@@ -495,18 +457,12 @@ fun ControllerVideoInfoBottom(
     }
 }
 
-/**
- * 操作按钮数据三元组。
- */
 private data class ControllerIcon(
     val icon: Int,
     val description: String,
     val action: () -> Unit,
 )
 
-/**
- * 时钟组件。
- */
 @Composable
 private fun Clock(
     modifier: Modifier = Modifier,
@@ -528,8 +484,6 @@ private fun Clock(
             },
     )
 }
-
-// region Previews
 
 @Preview(showBackground = true, backgroundColor = 0xFF000000)
 @Composable
@@ -569,5 +523,3 @@ private fun ControllerVideoInfoPreview() {
         )
     }
 }
-
-// endregion
