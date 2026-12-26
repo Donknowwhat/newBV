@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -74,6 +76,7 @@ import dev.frost819.newbv.app.ui.component.ListFooterTip
 import dev.frost819.newbv.app.ui.component.player.playerCustomShortcutKeyInterceptor
 import dev.frost819.newbv.app.util.ToastUtils
 import dev.frost819.newbv.app.util.formatCommentTime
+import dev.frost819.newbv.app.viewmodel.comment.CommentEmote
 import dev.frost819.newbv.app.viewmodel.comment.CommentListState
 import dev.frost819.newbv.app.viewmodel.comment.CommentSort
 import dev.frost819.newbv.app.viewmodel.comment.CommentUiEffect
@@ -238,6 +241,12 @@ fun CommentsDialog(
         viewModel.load(aid)
     }
 
+    LaunchedEffect(showComposer) {
+        if (showComposer) {
+            viewModel.loadEmotes()
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.uiEffect.collect { effect ->
             when (effect) {
@@ -344,6 +353,7 @@ fun CommentsDialog(
                     isReply = replyToComment != null,
                     targetUserName = replyToComment?.userName,
                     text = composerText,
+                    emotes = state.emotes,
                     onTextChange = { composerText = it },
                     onCancel = { showComposer = false },
                     onSend = {
@@ -1197,12 +1207,14 @@ private fun ComposerOverlay(
     isReply: Boolean,
     targetUserName: String?,
     text: String,
+    emotes: List<CommentEmote>,
     onTextChange: (String) -> Unit,
     onCancel: () -> Unit,
     onSend: () -> Unit,
 ) {
     val editFocusRequester = remember { FocusRequester() }
     val configuration = LocalConfiguration.current
+    var showEmotes by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         delay(100)
@@ -1211,12 +1223,13 @@ private fun ComposerOverlay(
 
     Box(
         modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.58f)),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             modifier =
                 Modifier
-                    .width((configuration.screenWidthDp * 0.44f).dp)
+                    .padding(start = 32.dp, top = 16.dp, bottom = 16.dp)
+                    .width((configuration.screenWidthDp * 0.42f).dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(Color(0xFF26282D))
                     .padding(20.dp),
@@ -1235,7 +1248,7 @@ private fun ComposerOverlay(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .height(120.dp)
+                            .height(110.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF181A1E))
                             .padding(12.dp),
@@ -1259,12 +1272,85 @@ private fun ComposerOverlay(
                     )
                 }
 
-                Spacer(Modifier.height(14.dp))
+                if (showEmotes) {
+                    Spacer(Modifier.height(10.dp))
+                    if (emotes.isEmpty()) {
+                        Text(
+                            text = "表情加载中…",
+                            color = TextSecondary,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(6),
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(130.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF181A1E))
+                                    .padding(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            items(count = emotes.size) { index ->
+                                val emote = emotes[index]
+                                var focused by remember(emote.text) { mutableStateOf(false) }
+                                val shape: Shape = RoundedCornerShape(8.dp)
+
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .size(42.dp)
+                                            .clip(shape)
+                                            .background(if (focused) FocusBlueCard else Color.Transparent)
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (focused) AccentCyan else Color.Transparent,
+                                                shape = shape,
+                                            )
+                                            .onFocusChanged { focused = it.isFocused }
+                                            .touchClickable {
+                                                onTextChange(text + emote.text)
+                                            },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (emote.url.isNotBlank()) {
+                                        AsyncImage(
+                                            model = emote.url,
+                                            contentDescription = emote.text,
+                                            modifier = Modifier.size(26.dp),
+                                            contentScale = ContentScale.Fit,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = emote.text.trim('[', ']'),
+                                            color = if (focused) AccentCyan else TextPrimary,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    PillButton(
+                        text = if (showEmotes) "收起表情" else "表情",
+                        primary = showEmotes,
+                    ) { showEmotes = !showEmotes }
+
+                    Spacer(Modifier.weight(1f))
+
                     PillButton("取消") { onCancel() }
                     PillButton("发送", primary = true) { onSend() }
                 }
