@@ -1297,24 +1297,23 @@ private fun ComposerOverlay(
                                 val emote = emotes[index]
                                 var focused by remember(emote.text) { mutableStateOf(false) }
                                 val shape: Shape = RoundedCornerShape(8.dp)
+                                val itemModifier =
+                                    Modifier
+                                        .size(42.dp)
+                                        .clip(shape)
+                                        .background(if (focused) FocusBlueCard else Color.Transparent)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (focused) AccentCyan else Color.Transparent,
+                                            shape = shape,
+                                        )
+                                        .onFocusChanged { focused = it.isFocused }
+                                        .touchClickable(
+                                            onClick = { onTextChange(text + emote.text) },
+                                        )
 
                                 Box(
-                                    modifier =
-                                        Modifier
-                                            .size(42.dp)
-                                            .clip(shape)
-                                            .background(if (focused) FocusBlueCard else Color.Transparent)
-                                            .border(
-                                                width = 1.dp,
-                                                color = if (focused) AccentCyan else Color.Transparent,
-                                                shape = shape,
-                                            )
-                                            .onFocusChanged { focused = it.isFocused }
-                                            .touchClickable(
-    onClick = {
-        onTextChange(text + emote.text)
-    },
-)，
+                                    modifier = itemModifier,
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (emote.url.isNotBlank()) {
