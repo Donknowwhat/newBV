@@ -3,21 +3,19 @@ package dev.frost819.newbv.app.ui.component.player.menu
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,6 +36,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -195,6 +194,9 @@ private fun MenuControllerContent(
     var debugEnabled by remember { mutableStateOf(false) }
 
     val navFocusRequester = remember { FocusRequester() }
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val maxPanelHeight = minOf(340.dp, screenHeight * 0.62f)
+    val maxContentHeight = maxPanelHeight - 20.dp
 
     LaunchedEffect(Unit) {
         delay(100)
@@ -597,10 +599,10 @@ private fun MenuControllerContent(
     Surface(
         modifier =
             Modifier
-                .padding(end = 24.dp, top = 24.dp, bottom = 24.dp)
-                .width(470.dp)
-                .fillMaxHeight(0.88f),
-        shape = RoundedCornerShape(24.dp),
+                .padding(end = 26.dp, top = 16.dp, bottom = 16.dp)
+                .width(480.dp)
+                .heightIn(max = maxPanelHeight),
+        shape = RoundedCornerShape(22.dp),
         colors =
             SurfaceDefaults.colors(
                 containerColor = PanelColor,
@@ -611,14 +613,16 @@ private fun MenuControllerContent(
             LocalMenuFocusStateData provides MenuFocusStateData(focusState = focusState),
         ) {
             Row(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                LazyColumn(
+                Column(
                     modifier =
                         Modifier
-                            .width(112.dp)
-                            .fillMaxHeight()
+                            .width(108.dp)
+                            .heightIn(max = maxContentHeight)
+                            .verticalScroll(rememberScrollState())
                             .onPreviewKeyEvent { event ->
                                 if (event.type == KeyEventType.KeyUp) {
                                     if (event.key == Key.Enter ||
@@ -630,16 +634,15 @@ private fun MenuControllerContent(
                                 }
                                 false
                             },
-                    verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
-                    contentPadding = PaddingValues(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    itemsIndexed(NavCategory.entries) { index, category ->
+                    NavCategory.entries.forEachIndexed { index, category ->
                         val selected = selectedCategory == category
                         Surface(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .height(44.dp)
+                                    .height(34.dp)
                                     .then(
                                         if (index == 0) {
                                             Modifier.focusRequester(navFocusRequester)
@@ -663,7 +666,7 @@ private fun MenuControllerContent(
                                 selectedCategory = category
                                 focusState = MenuFocusState.Menu
                             },
-                            shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(22.dp)),
+                            shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(17.dp)),
                             colors =
                                 ClickableSurfaceDefaults.colors(
                                     containerColor =
@@ -678,7 +681,7 @@ private fun MenuControllerContent(
                             ) {
                                 Text(
                                     text = category.title,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1,
                                 )
@@ -687,14 +690,15 @@ private fun MenuControllerContent(
                     }
                 }
 
-                Spacer(Modifier.width(14.dp))
-
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                Column(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .heightIn(max = maxContentHeight)
+                            .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
-                    contentPadding = PaddingValues(vertical = 8.dp),
                 ) {
-                    items(settings, key = { it.key }) { spec ->
+                    settings.forEach { spec ->
                         SettingRow(
                             spec = spec,
                             focusedKey = focusedKey,
@@ -722,7 +726,7 @@ private fun SettingRow(
                 .onFocusChanged { if (it.isFocused) onFocused(spec.key) }
                 .touchClickable(onClick = spec.onClick),
         onClick = spec.onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(10.dp)),
+        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(8.dp)),
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor =
@@ -735,44 +739,44 @@ private fun SettingRow(
             ),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = spec.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     color = ItemTextColor,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!spec.subtitle.isNullOrBlank()) {
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(1.dp))
                     Text(
                         text = spec.subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = ItemSubTextColor,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(10.dp))
 
             Text(
                 text = spec.value,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyMedium,
                 color = ItemValueColor,
                 maxLines = 1,
             )
 
             if (spec.showArrow) {
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = "›",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.bodyLarge,
                     color = ItemValueColor,
                 )
             }
