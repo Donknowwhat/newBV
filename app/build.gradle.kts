@@ -24,6 +24,10 @@ if (signingPropertiesFile.exists()) {
     signingPropertiesFile.inputStream().use { signingProperties.load(it) }
 }
 
+val useEnvSigning =
+    !System.getenv("SIGNING_KEYSTORE_BASE64").isNullOrBlank() ||
+        !System.getenv("KEYSTORE_PATH").isNullOrBlank()
+
 android {
     namespace = AppConfiguration.appId
     compileSdk = AppConfiguration.compileSdk
