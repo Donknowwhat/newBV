@@ -2,7 +2,6 @@ package dev.frost819.newbv.app.ui.component.comment
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -70,7 +69,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -199,9 +197,6 @@ private fun Modifier.cyanGlowBorder(
             },
         )
 
-/**
- * 通过反射尝试调用 ViewModel 的发评论方法，找不到就提示，避免编译失败。
- */
 private fun tryPostComment(
     viewModel: CommentViewModel,
     aid: Long,
@@ -562,7 +557,7 @@ private fun MainCommentsView(
 
                             is CommentRow.Reply -> {
                                 val comment = row.comment
-                                ReplyCommentCard(
+                                ReplyDetailItem(
                                     comment = comment,
                                     isLiking = comment.rpid in state.likingIds,
                                     isTextExpanded = expandedCommentIds[comment.rpid] == true,
@@ -572,10 +567,9 @@ private fun MainCommentsView(
                                     },
                                     onToggleLike = { viewModel.toggleLike(comment.rpid) },
                                     onImageClick = { _, _ ->
-                                        onCommentClick(
-                                            state.comments.firstOrNull { it.rpid == row.rootRpid }
-                                                ?: comment,
-                                        )
+                                        state.comments
+                                            .firstOrNull { it.rpid == row.rootRpid }
+                                            ?.let(onCommentClick)
                                     },
                                 )
                             }
@@ -669,7 +663,6 @@ private fun ReplyDetailView(
 
         Spacer(Modifier.height(14.dp))
 
-        // 根评论：一级里带图的评论在二级里展示，点击图片才放大
         ReplyRootCard(
             comment = root,
             isLiking = root.rpid in state.likingIds,
@@ -739,7 +732,7 @@ private fun MainCommentItem(
     var focused by remember { mutableStateOf(false) }
     var isTextOverflowing by remember(comment.rpid) { mutableStateOf(false) }
     val maxLines = if (isTextExpanded) Int.MAX_VALUE else 6
-    val cardShape = RoundedCornerShape(16.dp)
+    val cardShape: Shape = RoundedCornerShape(16.dp)
 
     Surface(
         modifier =
@@ -790,9 +783,7 @@ private fun MainCommentItem(
                             )
                         }
                         if (comment.isUp) BadgeTag("UP")
-                        if (comment.likeCount > 1000 || comment.rpid == comment.rootRpid && comment.replyCount > 50) {
-                            BadgeTag("置顶")
-                        }
+                        if (comment.likeCount > 1000) BadgeTag("置顶")
                     }
 
                     Spacer(Modifier.height(6.dp))
@@ -811,7 +802,6 @@ private fun MainCommentItem(
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             comment.pictures.take(3).forEachIndexed { index, url ->
-                                // 一级评论图片只展示缩略图，点击缩略图/卡片进入二级回复页，不进图片放大
                                 Surface(
                                     modifier =
                                         Modifier
@@ -873,7 +863,6 @@ private fun MainCommentItem(
                 }
             }
 
-            // 楼中楼预览 + “共 N 条回复”
             if (comment.replyCount > 0) {
                 Spacer(Modifier.height(10.dp))
                 Column(
@@ -912,7 +901,7 @@ private fun ReplyRootCard(
     onToggleLike: () -> Unit,
     onImageClick: (List<String>, Int) -> Unit,
 ) {
-    val cardShape = RoundedCornerShape(16.dp)
+    val cardShape: Shape = RoundedCornerShape(16.dp)
     val focusRequester = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
 
@@ -981,7 +970,6 @@ private fun ReplyRootCard(
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             comment.pictures.forEachIndexed { index, url ->
-                                // 二级页内点图片才进入放大
                                 Surface(
                                     modifier =
                                         Modifier
@@ -1046,7 +1034,7 @@ private fun ReplyDetailItem(
     var focused by remember { mutableStateOf(false) }
     var isTextOverflowing by remember(comment.rpid) { mutableStateOf(false) }
     val maxLines = if (isTextExpanded) Int.MAX_VALUE else 6
-    val shape = RoundedCornerShape(14.dp)
+    val shape: Shape = RoundedCornerShape(14.dp)
 
     Surface(
         modifier =
@@ -1113,7 +1101,7 @@ private fun ReplyDetailItem(
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         comment.pictures.forEachIndexed { index, url ->
-                            val picShape = RoundedCornerShape(10.dp)
+                            val picShape: Shape = RoundedCornerShape(10.dp)
                             var picFocused by remember(url) { mutableStateOf(false) }
 
                             Surface(
@@ -1243,7 +1231,6 @@ private fun ImageViewerOverlay(
             contentScale = ContentScale.Fit,
         )
 
-        // 顶部关闭提示
         Row(
             modifier =
                 Modifier
@@ -1366,7 +1353,7 @@ private fun SortChip(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(20.dp)
+    val shape: Shape = RoundedCornerShape(20.dp)
 
     val containerColor =
         when {
@@ -1412,12 +1399,7 @@ private fun SortChip(
 
 @Composable
 private fun BackCircleButton(onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = CircleShape
-
-    LaunchedEffect(Unit) {
-        // 进入二级评论页时默认聚焦返回圆钮，带发光外圈
-    }
+    val shape: Shape = CircleShape
 
     Surface(
         modifier =
@@ -1429,7 +1411,6 @@ private fun BackCircleButton(onClick: () -> Unit) {
                     cornerRadiusDp = 22.dp,
                     alwaysBorder = true,
                 )
-                .onFocusChanged { focused = it.isFocused }
                 .touchClickable(onClick = onClick),
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(shape = shape),
@@ -1458,7 +1439,7 @@ private fun IconButtonSurface(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(20.dp)
+    val shape: Shape = RoundedCornerShape(20.dp)
 
     Surface(
         modifier =
@@ -1495,13 +1476,11 @@ private fun SmallActionButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(8.dp)
+    val shape: Shape = RoundedCornerShape(8.dp)
 
     Surface(
         modifier =
             Modifier
-                .onFocusChanged { focused = it.isFocused }
                 .touchClickable(onClick = onClick),
         onClick = onClick,
         enabled = enabled,
@@ -1533,10 +1512,12 @@ private fun PillButton(
     primary: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val shape: Shape = RoundedCornerShape(18.dp)
+
     Surface(
         modifier = Modifier.touchClickable(onClick = onClick),
         onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(18.dp)),
+        shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor = if (primary) Color(0xFF8FD3FF) else Color(0xFF34373D),
