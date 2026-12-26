@@ -1,9 +1,10 @@
-package dev.frost819.newbv.app.ui.component.player.menu
+package dev.frost819.newbv.app.ui.component.comment
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.shrinkHorizontally
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,17 +15,32 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,836 +48,934 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import dev.frost819.newbv.app.entity.player.VideoAspectRatio
-import dev.frost819.newbv.app.ui.state.player.PlayerUiState
-import dev.frost819.newbv.app.viewmodel.player.LocalMenuFocusStateData
-import dev.frost819.newbv.app.viewmodel.player.MenuFocusState
-import dev.frost819.newbv.app.viewmodel.player.MenuFocusStateData
-import dev.frost819.newbv.biliapi.entity.video.Subtitle
+import coil3.compose.AsyncImage
+import dev.frost819.newbv.app.entity.player.shortcut.PlayerCustomShortcutAction
+import dev.frost819.newbv.app.ui.component.ListFooterTip
+import dev.frost819.newbv.app.ui.component.player.playerCustomShortcutKeyInterceptor
+import dev.frost819.newbv.app.util.ToastUtils
+import dev.frost819.newbv.app.util.formatCommentTime
+import dev.frost819.newbv.app.viewmodel.comment.CommentListState
+import dev.frost819.newbv.app.viewmodel.comment.CommentSort
+import dev.frost819.newbv.app.viewmodel.comment.CommentUiEffect
+import dev.frost819.newbv.app.viewmodel.comment.CommentUiState
+import dev.frost819.newbv.app.viewmodel.comment.CommentViewModel
+import dev.frost819.newbv.app.viewmodel.comment.ReplyListState
+import dev.frost819.newbv.biliapi.entity.comment.Comment
 import dev.frost819.newbv.core.focus.touchClickable
-import dev.frost819.newbv.data.datastore.Audio
-import dev.frost819.newbv.data.datastore.DanmakuType
-import dev.frost819.newbv.data.datastore.VideoCodec
 import kotlinx.coroutines.delay
-import kotlin.math.abs
-import kotlin.math.round
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 
-private val PanelColor = Color(0xFF1B2633).copy(alpha = 0.94f)
-private val NavSelectedColor = Color(0xFFC8ECFA)
-private val NavSelectedTextColor = Color(0xFF172431)
-private val NavTextColor = Color(0xFFD7E1EA)
-private val ItemTextColor = Color(0xFFF0F5FA)
-private val ItemSubTextColor = Color(0xFFA5B2BF)
-private val ItemValueColor = Color(0xFFD6E1EB)
-private val ItemFocusColor = Color(0xFF1C6E99)
-private val NavFocusBg = Color(0xFF2A3B4D)
+private val ReplyIndent = 40.dp
 
-private val PanelWidth = 430.dp
+private val PanelBg = Color(0xFF242629)
+private val CardBg = Color(0xFF2B2D31)
+private val TextPrimary = Color(0xFFF2F5F8)
+private val TextSecondary = Color(0xFFA6B0BA)
+private val AccentCyan = Color(0xFF7FD8FF)
+private val GlowCyan = Color(0xFF59D6FF)
+private val BadgeBg = Color(0xFF3B8EC2)
+private val SelectedTagDeepBlue = Color(0xFF274D66)
+private val SelectedTagText = Color(0xFF9BE4FF)
+private val FocusTagBg = Color(0xFFE6F5FF)
+private val FocusTagText = Color(0xFF162633)
+private val FocusBlueCard = Color(0xFF253845)
 
-private enum class NavCategory(val title: String) {
-    Picture("画面"),
-    PlaySpeed("倍速"),
-    Audio("声音"),
-    Danmaku("弹幕"),
-    Other("其他"),
+enum class CommentDialogMode {
+    Detail,
+    Player,
 }
 
-private enum class SubPage(val title: String) {
-    Aspect("画面比例"),
-    Quality("分辨率"),
-    Codec("编码"),
-    Rotation("旋转"),
-    Audio("音轨"),
-    DanmakuArea("显示区域"),
-    DanmakuSize("字号"),
-    DanmakuOpacity("不透明度"),
-    DanmakuSpeed("弹幕速度"),
-    DanmakuAiLevel("AI 云屏蔽等级"),
-    PlayMode("播放模式"),
-}
+private sealed interface CommentRow {
+    val key: String
 
-private data class SettingSpec(
-    val key: String,
-    val title: String,
-    val subtitle: String? = null,
-    val value: String = "",
-    val showArrow: Boolean = false,
-    val selected: Boolean = false,
-    val onLeft: (() -> Unit)? = null,
-    val onRight: (() -> Unit)? = null,
-    val onClick: () -> Unit = {},
-)
+    data class MainComment(val comment: Comment) : CommentRow {
+        override val key: String get() = "comment:${comment.rpid}"
+    }
 
-private data class SubOption(
-    val key: String,
-    val label: String,
-    val selected: Boolean,
-    val onClick: () -> Unit,
-)
+    data class Reply(val rootRpid: Long, val comment: Comment) : CommentRow {
+        override val key: String get() = "reply:$rootRpid:${comment.rpid}"
+    }
 
-private fun VideoAspectRatio.toChineseLabel(): String {
-    val n = name.lowercase()
-    return when {
-        n.contains("default") || n.contains("auto") -> "默认"
-        n.contains("16") && n.contains("9") -> "16:9"
-        n.contains("4") && n.contains("3") -> "4:3"
-        n.contains("21") && n.contains("9") -> "21:9"
-        n.contains("fill") || n.contains("stretch") -> "拉伸"
-        n.contains("fit") || n.contains("crop") -> "裁剪铺满"
-        n.contains("origin") || n.contains("original") -> "原始大小"
-        else -> name
+    data class ReplyFooter(val rootRpid: Long) : CommentRow {
+        override val key: String get() = "reply-footer:$rootRpid"
+    }
+
+    data object MainFooter : CommentRow {
+        override val key: String get() = "comment-footer"
     }
 }
 
-private fun VideoCodec.toChineseLabel(): String {
-    val n = name.lowercase()
-    return when {
-        n.contains("hevc") || n.contains("h265") || n.contains("h_265") -> "H.265/HEVC"
-        n.contains("avc") || n.contains("h264") || n.contains("h_264") -> "H.264/AVC"
-        n.contains("av1") -> "AV1"
-        else -> name
-    }
-}
+private data class ImageViewerState(
+    val pictures: List<String>,
+    val index: Int,
+)
 
-@Composable
-@Suppress("LongParameterList")
-fun MenuController(
-    modifier: Modifier = Modifier,
-    show: Boolean,
-    uiState: PlayerUiState,
-    isLooping: Boolean = uiState.isLooping,
-    onToggleLoop: () -> Unit = {},
-    showDebugInfo: Boolean = false,
-    onToggleDebugInfo: () -> Unit = {},
-    rotationDegrees: Int = 0,
-    onRotationChange: (Int) -> Unit = {},
-    mirrored: Boolean = false,
-    onMirrorChange: (Boolean) -> Unit = {},
-    onResolutionChange: (Int) -> Unit = {},
-    onCodecChange: (VideoCodec) -> Unit = {},
-    onAspectRatioChange: (VideoAspectRatio) -> Unit,
-    onPlaySpeedChange: (Float) -> Unit = {},
-    onAudioChange: (Audio) -> Unit,
-    onDanmakuSwitchChange: (List<DanmakuType>) -> Unit,
-    onDanmakuSizeChange: (Float) -> Unit,
-    onDanmakuOpacityChange: (Float) -> Unit,
-    onDanmakuSpeedFactorChange: (Float) -> Unit,
-    onDanmakuAreaChange: (Float) -> Unit,
-    onDanmakuMaskChange: (Boolean) -> Unit = {},
-    onDanmakuBlockColorfulEnabledChange: (Boolean) -> Unit = {},
-    onDanmakuBlockRepeatEnabledChange: (Boolean) -> Unit = {},
-    onDanmakuBlockByUserFilterEnabledChange: (Boolean) -> Unit = {},
-    onDanmakuAiCloudLevelChange: (Int) -> Unit = {},
-    onSubtitleChange: (Subtitle) -> Unit,
-    onSubtitleSizeChange: (Int) -> Unit,
-    onSubtitleBackgroundOpacityChange: (Float) -> Unit,
-    onSubtitleBottomPadding: (Int) -> Unit,
-) {
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.CenterEnd,
-    ) {
-        AnimatedVisibility(
-            visible = show,
-            enter = expandHorizontally(),
-            exit = shrinkHorizontally(),
-        ) {
-            MenuControllerContent(
-                uiState = uiState,
-                isLooping = isLooping,
-                onToggleLoop = onToggleLoop,
-                showDebugInfo = showDebugInfo,
-                onToggleDebugInfo = onToggleDebugInfo,
-                rotationDegrees = rotationDegrees,
-                onRotationChange = onRotationChange,
-                mirrored = mirrored,
-                onMirrorChange = onMirrorChange,
-                onResolutionChange = onResolutionChange,
-                onCodecChange = onCodecChange,
-                onAspectRatioChange = onAspectRatioChange,
-                onPlaySpeedChange = onPlaySpeedChange,
-                onAudioChange = onAudioChange,
-                onDanmakuSwitchChange = onDanmakuSwitchChange,
-                onDanmakuSizeChange = onDanmakuSizeChange,
-                onDanmakuOpacityChange = onDanmakuOpacityChange,
-                onDanmakuSpeedFactorChange = onDanmakuSpeedFactorChange,
-                onDanmakuAreaChange = onDanmakuAreaChange,
-                onDanmakuMaskChange = onDanmakuMaskChange,
-                onDanmakuBlockColorfulEnabledChange = onDanmakuBlockColorfulEnabledChange,
-                onDanmakuBlockRepeatEnabledChange = onDanmakuBlockRepeatEnabledChange,
-                onDanmakuBlockByUserFilterEnabledChange = onDanmakuBlockByUserFilterEnabledChange,
-                onDanmakuAiCloudLevelChange = onDanmakuAiCloudLevelChange,
+private fun buildCommentRows(commentList: CommentListState): List<CommentRow> =
+    buildList {
+        commentList.comments.forEach { root ->
+            add(CommentRow.MainComment(root))
+            val replyList = commentList.replyList(root.rpid)
+            if (replyList?.expanded == true) {
+                replyList.replies.forEach { reply ->
+                    add(CommentRow.Reply(rootRpid = root.rpid, comment = reply))
+                }
+                val showFooter =
+                    replyList.initialLoading ||
+                        replyList.initialError ||
+                        replyList.loadingMore ||
+                        replyList.loadMoreError ||
+                        replyList.hasMore
+                if (showFooter) add(CommentRow.ReplyFooter(root.rpid))
+            }
+        }
+        add(CommentRow.MainFooter)
+    }
+
+private fun Modifier.cyanGlowBorder(
+    focused: Boolean,
+    shape: Shape,
+    cornerRadiusDp: Dp = 14.dp,
+    alwaysBorder: Boolean = false,
+): Modifier =
+    this.then(
+        if (focused || alwaysBorder) {
+            Modifier.border(
+                width = 1.dp,
+                color = if (focused) GlowCyan else GlowCyan.copy(alpha = 0.22f),
+                shape = shape,
             )
+        } else {
+            Modifier
+        },
+    )
+
+private fun tryPostComment(
+    viewModel: CommentViewModel,
+    aid: Long,
+    text: String,
+    rootRpid: Long,
+): Boolean {
+    val methodNames =
+        listOf(
+            "sendComment",
+            "postComment",
+            "addComment",
+            "publishComment",
+            "sendReply",
+            "postReply",
+            "replyComment",
+            "submitComment",
+        )
+    val methods = viewModel.javaClass.methods
+    for (name in methodNames) {
+        for (m in methods.filter { it.name == name }) {
+            val pt = m.parameterTypes
+            val args: Array<Any?>? =
+                when (pt.size) {
+                    1 -> if (pt[0] == String::class.java) arrayOf(text) else null
+                    2 ->
+                        when {
+                            (pt[0] == Long::class.javaPrimitiveType ||
+                                pt[0] == Long::class.javaObjectType) &&
+                                pt[1] == String::class.java -> arrayOf(aid, text)
+
+                            pt[0] == String::class.java &&
+                                (pt[1] == Long::class.javaPrimitiveType ||
+                                    pt[1] == Long::class.javaObjectType) -> arrayOf(text, rootRpid)
+
+                            else -> null
+                        }
+
+                    3 ->
+                        when {
+                            (pt[0] == Long::class.javaPrimitiveType ||
+                                pt[0] == Long::class.javaObjectType) &&
+                                (pt[1] == Long::class.javaPrimitiveType ||
+                                    pt[1] == Long::class.javaObjectType) &&
+                                pt[2] == String::class.java -> arrayOf(aid, rootRpid, text)
+
+                            (pt[0] == Long::class.javaPrimitiveType ||
+                                pt[0] == Long::class.javaObjectType) &&
+                                pt[1] == String::class.java &&
+                                (pt[2] == Long::class.javaPrimitiveType ||
+                                    pt[2] == Long::class.javaObjectType) -> arrayOf(aid, text, rootRpid)
+
+                            else -> null
+                        }
+
+                    else -> null
+                }
+            if (args == null) continue
+
+            val result = runCatching { m.invoke(viewModel, *args) }.getOrNull()
+            if (result != null || m.returnType == Void.TYPE) return true
         }
     }
+    return false
 }
 
 @Composable
-@Suppress("LongParameterList")
-private fun MenuControllerContent(
-    uiState: PlayerUiState,
-    isLooping: Boolean,
-    onToggleLoop: () -> Unit,
-    showDebugInfo: Boolean,
-    onToggleDebugInfo: () -> Unit,
-    rotationDegrees: Int,
-    onRotationChange: (Int) -> Unit,
-    mirrored: Boolean,
-    onMirrorChange: (Boolean) -> Unit,
-    onResolutionChange: (Int) -> Unit,
-    onCodecChange: (VideoCodec) -> Unit,
-    onAspectRatioChange: (VideoAspectRatio) -> Unit,
-    onPlaySpeedChange: (Float) -> Unit,
-    onAudioChange: (Audio) -> Unit,
-    onDanmakuSwitchChange: (List<DanmakuType>) -> Unit,
-    onDanmakuSizeChange: (Float) -> Unit,
-    onDanmakuOpacityChange: (Float) -> Unit,
-    onDanmakuSpeedFactorChange: (Float) -> Unit,
-    onDanmakuAreaChange: (Float) -> Unit,
-    onDanmakuMaskChange: (Boolean) -> Unit,
-    onDanmakuBlockColorfulEnabledChange: (Boolean) -> Unit,
-    onDanmakuBlockRepeatEnabledChange: (Boolean) -> Unit,
-    onDanmakuBlockByUserFilterEnabledChange: (Boolean) -> Unit,
-    onDanmakuAiCloudLevelChange: (Int) -> Unit,
+fun CommentsDialog(
+    aid: Long,
+    mode: CommentDialogMode,
+    viewModel: CommentViewModel,
+    onDismiss: () -> Unit,
+    onShortcutAction: ((PlayerCustomShortcutAction) -> Boolean)? = null,
+    onVisibilityChange: (Boolean) -> Unit = {},
 ) {
-    var selectedCategory by remember { mutableStateOf(NavCategory.Picture) }
-    var focusState by remember { mutableStateOf(MenuFocusState.MenuNav) }
-    var focusedKey by remember { mutableStateOf<String?>(null) }
-    var subPage by remember { mutableStateOf<SubPage?>(null) }
+    val state by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
 
-    val navFocusRequester = remember { FocusRequester() }
-    val subFocusRequester = remember { FocusRequester() }
-    val rightFirstFocusRequester = remember { FocusRequester() }
+    var replyTarget by remember { mutableStateOf<Comment?>(null) }
+    var imageViewer by remember { mutableStateOf<ImageViewerState?>(null) }
+    var showComposer by remember { mutableStateOf(false) }
+    var composerText by remember { mutableStateOf("") }
+    var replyToComment by remember { mutableStateOf<Comment?>(null) }
+    var replySort by remember { mutableStateOf(CommentSort.Hot) }
 
     LaunchedEffect(Unit) {
-        delay(100)
-        runCatching { navFocusRequester.requestFocus() }
+        onVisibilityChange(true)
     }
 
-    fun optionsFor(page: SubPage): List<SubOption> =
-        when (page) {
-            SubPage.Aspect ->
-                VideoAspectRatio.entries.map { ratio ->
-                    SubOption(
-                        key = ratio.name,
-                        label = ratio.toChineseLabel(),
-                        selected = ratio == uiState.aspectRatio,
-                        onClick = {
-                            onAspectRatioChange(ratio)
-                            subPage = null
-                        },
-                    )
-                }
+    DisposableEffect(Unit) {
+        onDispose { onVisibilityChange(false) }
+    }
 
-            SubPage.Quality -> {
-                val current = uiState.mediaProfileState.qualityId
-                uiState.availableQuality.keys.map { id ->
-                    SubOption(
-                        key = id.toString(),
-                        label = uiState.availableQuality[id] ?: id.toString(),
-                        selected = id == current,
-                        onClick = {
-                            onResolutionChange(id)
-                            subPage = null
-                        },
-                    )
-                }
+    LaunchedEffect(aid) {
+        viewModel.load(aid)
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.uiEffect.collect { effect ->
+            when (effect) {
+                is CommentUiEffect.ShowToast -> ToastUtils.show(context, effect.message)
             }
+        }
+    }
 
-            SubPage.Codec -> {
-                val current = uiState.mediaProfileState.videoCodec
-                uiState.availableVideoCodec.map { codec ->
-                    SubOption(
-                        key = codec.name,
-                        label = codec.toChineseLabel(),
-                        selected = codec == current,
-                        onClick = {
-                            onCodecChange(codec)
-                            subPage = null
-                        },
-                    )
-                }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        BackHandler {
+            when {
+                imageViewer != null -> imageViewer = null
+                showComposer -> showComposer = false
+                replyTarget != null -> replyTarget = null
+                else -> onDismiss()
             }
+        }
 
-            SubPage.Rotation ->
-                listOf(0, 90, 180, 270).map { deg ->
-                    SubOption(
-                        key = deg.toString(),
-                        label = "${deg}°",
-                        selected = rotationDegrees == deg,
-                        onClick = {
-                            onRotationChange(deg)
-                            subPage = null
-                        },
-                    )
-                }
+        val focusRequester = remember { FocusRequester() }
+        val configuration = LocalConfiguration.current
+        val panelWidth = (configuration.screenWidthDp * 0.6f).dp
 
-            SubPage.Audio -> {
-                val current = uiState.mediaProfileState.audio
-                uiState.availableAudio.map { audio ->
-                    SubOption(
-                        key = audio.toString(),
-                        label = audio.toString(),
-                        selected = audio == current,
-                        onClick = {
-                            onAudioChange(audio)
-                            subPage = null
-                        },
-                    )
-                }
+        LaunchedEffect(replyTarget, imageViewer, showComposer) {
+            if (replyTarget == null && imageViewer == null && !showComposer) {
+                delay(50)
+                runCatching { focusRequester.requestFocus() }
             }
+        }
 
-            SubPage.DanmakuArea ->
-                listOf(0.25f, 0.5f, 0.75f, 1f).map { value ->
-                    SubOption(
-                        key = value.toString(),
-                        label = "${(value * 100).toInt()}%",
-                        selected = abs(uiState.danmakuState.area - value) < 0.03f,
-                        onClick = {
-                            onDanmakuAreaChange(value)
-                            subPage = null
-                        },
-                    )
-                }
+        LaunchedEffect(replyTarget?.rpid) {
+            val root = replyTarget ?: return@LaunchedEffect
+            val replyList = viewModel.uiState.value.commentList.replyList(root.rpid)
+            if (replyList?.expanded != true && replyList?.initialLoading != true) {
+                viewModel.toggleReplies(root.rpid)
+            }
+        }
 
-            SubPage.DanmakuSize ->
-                listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map { value ->
-                    SubOption(
-                        key = value.toString(),
-                        label = "${(value * 100).toInt()}%",
-                        selected = abs(uiState.danmakuState.scale - value) < 0.03f,
-                        onClick = {
-                            onDanmakuSizeChange(value)
-                            subPage = null
-                        },
-                    )
-                }
-
-            SubPage.DanmakuOpacity ->
-                listOf(0.2f, 0.4f, 0.6f, 0.8f, 1f).map { value ->
-                    SubOption(
-                        key = value.toString(),
-                        label = "${(value * 100).toInt()}%",
-                        selected = abs(uiState.danmakuState.opacity - value) < 0.03f,
-                        onClick = {
-                            onDanmakuOpacityChange(value)
-                            subPage = null
-                        },
-                    )
-                }
-
-            SubPage.DanmakuSpeed ->
-                listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f).map { value ->
-                    SubOption(
-                        key = value.toString(),
-                        label = "${value}x",
-                        selected = abs(uiState.danmakuState.speedFactor - value) < 0.03f,
-                        onClick = {
-                            onDanmakuSpeedFactorChange(value)
-                            subPage = null
-                        },
-                    )
-                }
-
-            SubPage.DanmakuAiLevel ->
-                (0..3).map { level ->
-                    SubOption(
-                        key = level.toString(),
-                        label = level.toString(),
-                        selected = uiState.danmakuState.aiCloudLevel == level,
-                        onClick = {
-                            onDanmakuAiCloudLevelChange(level)
-                            subPage = null
-                        },
-                    )
-                }
-
-            SubPage.PlayMode ->
-                listOf(
-                    SubOption(
-                        key = "order",
-                        label = "顺序播放",
-                        selected = !isLooping,
-                        onClick = {
-                            if (isLooping) onToggleLoop()
-                            subPage = null
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.32f))
+                    .then(
+                        if (onShortcutAction != null) {
+                            Modifier.playerCustomShortcutKeyInterceptor(onShortcutAction)
+                        } else {
+                            Modifier
                         },
                     ),
-                    SubOption(
-                        key = "loop",
-                        label = "单集循环",
-                        selected = isLooping,
-                        onClick = {
-                            if (!isLooping) onToggleLoop()
-                            subPage = null
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            val panelShape: Shape = RoundedCornerShape(26.dp)
+
+            Box(
+                modifier =
+                    Modifier
+                        .padding(end = 28.dp, top = 20.dp, bottom = 20.dp)
+                        .width(panelWidth)
+                        .fillMaxHeight(0.9f)
+                        .clip(panelShape)
+                        .background(PanelBg)
+                        .focusRequester(focusRequester),
+            ) {
+                if (replyTarget != null) {
+                    ReplyDetailView(
+                        root = replyTarget!!,
+                        state = state,
+                        viewModel = viewModel,
+                        sort = replySort,
+                        onSortChange = { replySort = it },
+                        onBack = { replyTarget = null },
+                        onImageClick = { pictures, index ->
+                            imageViewer = ImageViewerState(pictures, index)
                         },
-                    ),
+                        onWriteReply = { root ->
+                            replyToComment = root
+                            composerText = ""
+                            showComposer = true
+                        },
+                    )
+                } else {
+                    MainCommentsView(
+                        state = state,
+                        viewModel = viewModel,
+                        onCommentClick = { comment ->
+                            replySort = CommentSort.Hot
+                            replyTarget = comment
+                        },
+                        onWriteComment = {
+                            replyToComment = null
+                            composerText = ""
+                            showComposer = true
+                        },
+                    )
+                }
+            }
+
+            if (showComposer) {
+                ComposerOverlay(
+                    isReply = replyToComment != null,
+                    targetUserName = replyToComment?.userName,
+                    text = composerText,
+                    onTextChange = { composerText = it },
+                    onCancel = { showComposer = false },
+                    onSend = {
+                        val content = composerText.trim()
+                        if (content.isEmpty()) {
+                            ToastUtils.show(context, "评论内容不能为空")
+                        } else {
+                            val ok =
+                                tryPostComment(
+                                    viewModel = viewModel,
+                                    aid = aid,
+                                    text = content,
+                                    rootRpid = replyToComment?.rpid ?: 0L,
+                                )
+                            if (ok) {
+                                ToastUtils.show(context, "已发送")
+                                composerText = ""
+                                showComposer = false
+                                viewModel.refresh()
+                                replyTarget?.let { viewModel.toggleReplies(it.rpid) }
+                            } else {
+                                ToastUtils.show(context, "当前版本暂未提供发表评论接口")
+                            }
+                        }
+                    },
                 )
+            }
+
+            val viewer = imageViewer
+            if (viewer != null) {
+                ImageViewerOverlay(
+                    viewer = viewer,
+                    onDismiss = { imageViewer = null },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainCommentsView(
+    state: CommentUiState,
+    viewModel: CommentViewModel,
+    onCommentClick: (Comment) -> Unit,
+    onWriteComment: () -> Unit,
+) {
+    val hotListState = rememberLazyListState()
+    val latestListState = rememberLazyListState()
+    val listState = if (state.sort == CommentSort.Hot) hotListState else latestListState
+    val rows = remember(state.commentList) { buildCommentRows(state.commentList) }
+    val expandedCommentIds = remember { mutableStateMapOf<Long, Boolean>() }
+
+    LaunchedEffect(listState, state.hasMore, state.loadingMore, state.loadMoreError, rows.size) {
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo
+                .lastOrNull()
+                ?.index ?: 0
+        }.distinctUntilChanged()
+            .collectLatest { lastVisibleIndex ->
+                if (state.hasMore &&
+                    !state.loadingMore &&
+                    !state.loadMoreError &&
+                    lastVisibleIndex >= rows.size - 3
+                ) {
+                    viewModel.loadMoreComments()
+                }
+            }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "评论${state.total.takeIf { it > 0 }?.let { " $it" } ?: ""}",
+                style = MaterialTheme.typography.titleLarge,
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+
+            Spacer(Modifier.weight(1f))
+
+            SortChip(
+                text = CommentSort.Hot.displayName,
+                selected = state.sort == CommentSort.Hot,
+                onClick = { viewModel.changeSort(CommentSort.Hot) },
+            )
+            SortChip(
+                text = CommentSort.Latest.displayName,
+                selected = state.sort == CommentSort.Latest,
+                onClick = { viewModel.changeSort(CommentSort.Latest) },
+            )
+
+            IconButtonSurface(
+                icon = Icons.Outlined.Refresh,
+                description = "刷新",
+                onClick = { viewModel.refresh() },
+            )
+            IconButtonSurface(
+                icon = Icons.Outlined.Edit,
+                description = "发评论",
+                onClick = onWriteComment,
+            )
         }
 
-    val settings: List<SettingSpec> =
-        when (selectedCategory) {
-            NavCategory.Picture -> {
-                val currentQualityId = uiState.mediaProfileState.qualityId
-                val qualityText =
-                    uiState.availableQuality[currentQualityId] ?: currentQualityId.toString()
-                val codecText = uiState.mediaProfileState.videoCodec.toChineseLabel()
-                val aspectText = uiState.aspectRatio.toChineseLabel()
+        Spacer(Modifier.height(14.dp))
 
-                buildList {
-                    add(
-                        SettingSpec(
-                            key = "aspect",
-                            title = "画面比例",
-                            value = aspectText,
-                            showArrow = true,
-                            onClick = { subPage = SubPage.Aspect },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "quality",
-                            title = "分辨率",
-                            value = qualityText,
-                            showArrow = true,
-                            onClick = { subPage = SubPage.Quality },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "codec",
-                            title = "编码",
-                            value = codecText,
-                            showArrow = true,
-                            onClick = { subPage = SubPage.Codec },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "rotation",
-                            title = "旋转",
-                            subtitle = "旋转和镜像只用于这次播放",
-                            value = "${rotationDegrees}°",
-                            showArrow = true,
-                            onClick = { subPage = SubPage.Rotation },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "mirror",
-                            title = "镜像翻转",
-                            value = if (mirrored) "开启" else "关闭",
-                            onClick = { onMirrorChange(!mirrored) },
-                        ),
-                    )
+        when {
+            state.loading -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("评论加载中…", color = TextSecondary)
                 }
             }
 
-            NavCategory.PlaySpeed -> {
-                val speed = uiState.playSpeed
-                val speedText = "${round(speed * 100f) / 100f}x"
-
-                buildList {
-                    add(
-                        SettingSpec(
-                            key = "speed_fine",
-                            title = "微调",
-                            subtitle = "左右键按一下 0.05，确认键回到 1.0x",
-                            value = "－  $speedText  ＋",
-                            onLeft = {
-                                onPlaySpeedChange((speed - 0.05f).coerceAtLeast(0.5f))
-                            },
-                            onRight = {
-                                onPlaySpeedChange((speed + 0.05f).coerceAtMost(3.0f))
-                            },
-                            onClick = { onPlaySpeedChange(1f) },
-                        ),
-                    )
-
-                    listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 3.0f).forEach { item ->
-                        val selected = abs(speed - item) < 0.03f
-                        add(
-                            SettingSpec(
-                                key = "speed_$item",
-                                title = if (selected) "✓  ${item}x" else "${item}x",
-                                subtitle = if (selected) "只用于这次播放" else null,
-                                selected = selected,
-                                onClick = { onPlaySpeedChange(item) },
-                            ),
-                        )
+            state.error && state.comments.isEmpty() -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("评论加载失败", color = TextSecondary)
+                        Spacer(Modifier.height(10.dp))
+                        PillButton("重试", primary = true) { viewModel.refresh() }
                     }
-
-                    add(
-                        SettingSpec(
-                            key = "speed_reset",
-                            title = "恢复默认常用",
-                            onClick = { onPlaySpeedChange(1f) },
-                        ),
-                    )
                 }
             }
 
-            NavCategory.Audio -> {
-                val currentAudio = uiState.mediaProfileState.audio
-                buildList {
-                    add(
-                        SettingSpec(
-                            key = "audio_track",
-                            title = "音轨",
-                            subtitle = "切换当前视频音轨",
-                            value = currentAudio.toString(),
-                            showArrow = true,
-                            onClick = { subPage = SubPage.Audio },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "audio_tip",
-                            title = "音量均衡 / 音量增益 / 睡眠定时",
-                            subtitle = "当前 newBV 播放器状态暂未提供这些底层字段",
-                            value = "暂未启用",
-                        ),
-                    )
+            state.comments.isEmpty() -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("暂无评论", color = TextSecondary)
                 }
             }
 
-            NavCategory.Danmaku -> {
-                val danmakuOn = uiState.danmakuState.enabledTypes.isNotEmpty()
+            else -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(rows, key = { it.key }) { row ->
+                        when (row) {
+                            is CommentRow.MainComment -> {
+                                val comment = row.comment
+                                val previewReplies = state.commentList.replyPreview(comment.rpid)
+                                MainCommentItem(
+                                    comment = comment,
+                                    previewReplies = previewReplies,
+                                    isLiking = comment.rpid in state.likingIds,
+                                    isTextExpanded = expandedCommentIds[comment.rpid] == true,
+                                    onToggleTextExpand = {
+                                        expandedCommentIds[comment.rpid] =
+                                            expandedCommentIds[comment.rpid] != true
+                                    },
+                                    onOpenReplies = { onCommentClick(comment) },
+                                    onToggleLike = { viewModel.toggleLike(comment.rpid) },
+                                )
+                            }
 
-                buildList {
-                    add(
-                        SettingSpec(
-                            key = "danmaku_switch",
-                            title = "显示弹幕",
-                            value = if (danmakuOn) "开启" else "关闭",
-                            onClick = {
-                                if (danmakuOn) {
-                                    onDanmakuSwitchChange(emptyList())
-                                } else {
-                                    onDanmakuSwitchChange(DanmakuType.entries.toList())
+                            is CommentRow.Reply -> {
+                                val comment = row.comment
+                                ReplyDetailItem(
+                                    comment = comment,
+                                    isLiking = comment.rpid in state.likingIds,
+                                    isTextExpanded = expandedCommentIds[comment.rpid] == true,
+                                    onToggleTextExpand = {
+                                        expandedCommentIds[comment.rpid] =
+                                            expandedCommentIds[comment.rpid] != true
+                                    },
+                                    onToggleLike = { viewModel.toggleLike(comment.rpid) },
+                                    onImageClick = { _, _ ->
+                                        state.comments
+                                            .firstOrNull { it.rpid == row.rootRpid }
+                                            ?.let(onCommentClick)
+                                    },
+                                )
+                            }
+
+                            is CommentRow.ReplyFooter -> {
+                                state.commentList.replyList(row.rootRpid)?.let { replyList ->
+                                    ReplyFooterRow(
+                                        replyList = replyList,
+                                        onRetry = { viewModel.retryReplies(row.rootRpid) },
+                                        onLoadMore = { viewModel.loadMoreReplies(row.rootRpid) },
+                                    )
                                 }
-                            },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "danmaku_area",
-                            title = "显示区域",
-                            value = "${(uiState.danmakuState.area * 100).toInt()}%",
-                            showArrow = true,
-                            onClick = { subPage = SubPage.DanmakuArea },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "danmaku_size",
-                            title = "字号",
-                            value = "${(uiState.danmakuState.scale * 100).toInt()}%",
-                            showArrow = true,
-                            onClick = { subPage = SubPage.DanmakuSize },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "danmaku_opacity",
-                            title = "不透明度",
-                            value = "${(uiState.danmakuState.opacity * 100).toInt()}%",
-                            showArrow = true,
-                            onClick = { subPage = SubPage.DanmakuOpacity },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "danmaku_speed",
-                            title = "弹幕速度",
-                            value = "${uiState.danmakuState.speedFactor}x",
-                            showArrow = true,
-                            onClick = { subPage = SubPage.DanmakuSpeed },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "danmaku_mask",
-                            title = "弹幕蒙版",
-                            value = if (uiState.danmakuState.maskEnabled) "开启" else "关闭",
-                            onClick = { onDanmakuMaskChange(!uiState.danmakuState.maskEnabled) },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "danmaku_block_colorful",
-                            title = "屏蔽彩色弹幕",
-                            value =
-                                if (uiState.danmakuState.blockColorfulEnabled) "开启" else "关闭",
-                            onClick = {
-                                onDanmakuBlockColorfulEnabledChange(
-                                    !uiState.danmakuState.blockColorfulEnabled,
-                                )
-                            },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "danmaku_block_repeat",
-                            title = "合并重复弹幕",
-                            subtitle = "同样的弹幕只显示一次",
-                            value =
-                                if (uiState.danmakuState.blockRepeatEnabled) "开启" else "关闭",
-                            onClick = {
-                                onDanmakuBlockRepeatEnabledChange(
-                                    !uiState.danmakuState.blockRepeatEnabled,
-                                )
-                            },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "danmaku_user_filter",
-                            title = "用户规则屏蔽",
-                            subtitle = "已配置 ${uiState.danmakuState.userFilterRuleCount} 条规则",
-                            value =
-                                if (uiState.danmakuState.blockByUserFilterEnabled) "开启" else "关闭",
-                            onClick = {
-                                onDanmakuBlockByUserFilterEnabledChange(
-                                    !uiState.danmakuState.blockByUserFilterEnabled,
-                                )
-                            },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "danmaku_ai_level",
-                            title = "AI 云屏蔽等级",
-                            value = uiState.danmakuState.aiCloudLevel.toString(),
-                            showArrow = true,
-                            onClick = { subPage = SubPage.DanmakuAiLevel },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "danmaku_tip",
-                            title = "粗体 / 行高 / 密度",
-                            subtitle = "当前 newBV 弹幕状态暂未提供这些字段",
-                            value = "暂未启用",
-                        ),
-                    )
+                            }
+
+                            CommentRow.MainFooter -> {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    ListFooterTip(
+                                        isLoading = state.loadingMore,
+                                        isError = state.loadMoreError,
+                                        hasMore = state.hasMore,
+                                        itemsIsEmpty = state.comments.isEmpty(),
+                                    )
+                                    if (state.loadMoreError) {
+                                        Spacer(Modifier.height(8.dp))
+                                        PillButton("重试", primary = true) {
+                                            viewModel.loadMoreComments()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
+        }
+    }
+}
 
-            NavCategory.Other -> {
-                buildList {
-                    add(
-                        SettingSpec(
-                            key = "play_mode",
-                            title = "播放模式",
-                            value = if (isLooping) "单集循环" else "顺序播放",
-                            showArrow = true,
-                            onClick = { subPage = SubPage.PlayMode },
-                        ),
+@Composable
+private fun ReplyDetailView(
+    root: Comment,
+    state: CommentUiState,
+    viewModel: CommentViewModel,
+    sort: CommentSort,
+    onSortChange: (CommentSort) -> Unit,
+    onBack: () -> Unit,
+    onImageClick: (List<String>, Int) -> Unit,
+    onWriteReply: (Comment) -> Unit,
+) {
+    val replyList = state.commentList.replyList(root.rpid)
+    val expandedIds = remember { mutableStateMapOf<Long, Boolean>() }
+    val listState = rememberLazyListState()
+
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            BackCircleButton(onClick = onBack)
+
+            Text(
+                text = "共 ${root.replyCount} 条回复",
+                style = MaterialTheme.typography.titleLarge,
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+
+            Spacer(Modifier.weight(1f))
+
+            SortChip(
+                text = CommentSort.Hot.displayName,
+                selected = sort == CommentSort.Hot,
+                onClick = { onSortChange(CommentSort.Hot) },
+            )
+            SortChip(
+                text = CommentSort.Latest.displayName,
+                selected = sort == CommentSort.Latest,
+                onClick = { onSortChange(CommentSort.Latest) },
+            )
+
+            IconButtonSurface(
+                icon = Icons.Outlined.Edit,
+                description = "写回复",
+                onClick = { onWriteReply(root) },
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        ReplyRootCard(
+            comment = root,
+            isLiking = root.rpid in state.likingIds,
+            onToggleLike = { viewModel.toggleLike(root.rpid) },
+            onImageClick = onImageClick,
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        if (replyList == null || (replyList.initialLoading && replyList.replies.isEmpty())) {
+            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                Text("回复加载中…", color = TextSecondary)
+            }
+        } else if (replyList.initialError && replyList.replies.isEmpty()) {
+            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("回复加载失败", color = TextSecondary)
+                    Spacer(Modifier.height(8.dp))
+                    PillButton("重试", primary = true) { viewModel.retryReplies(root.rpid) }
+                }
+            }
+        } else if (replyList.replies.isEmpty()) {
+            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                Text("暂无回复", color = TextSecondary)
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(replyList.replies, key = { it.rpid }) { reply ->
+                    ReplyDetailItem(
+                        comment = reply,
+                        isLiking = reply.rpid in state.likingIds,
+                        isTextExpanded = expandedIds[reply.rpid] == true,
+                        onToggleTextExpand = {
+                            expandedIds[reply.rpid] = expandedIds[reply.rpid] != true
+                        },
+                        onToggleLike = { viewModel.toggleLike(reply.rpid) },
+                        onImageClick = onImageClick,
                     )
-                    add(
-                        SettingSpec(
-                            key = "debug_info",
-                            title = "调试信息",
-                            value = if (showDebugInfo) "开启" else "关闭",
-                            onClick = onToggleDebugInfo,
-                        ),
+                }
+
+                item {
+                    ReplyFooterRow(
+                        replyList = replyList,
+                        onRetry = { viewModel.retryReplies(root.rpid) },
+                        onLoadMore = { viewModel.loadMoreReplies(root.rpid) },
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MainCommentItem(
+    comment: Comment,
+    previewReplies: List<Comment>,
+    isLiking: Boolean,
+    isTextExpanded: Boolean,
+    onToggleTextExpand: () -> Unit,
+    onOpenReplies: () -> Unit,
+    onToggleLike: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    var isTextOverflowing by remember(comment.rpid) { mutableStateOf(false) }
+    val maxLines = if (isTextExpanded) Int.MAX_VALUE else 6
+    val cardShape: Shape = RoundedCornerShape(16.dp)
 
     Box(
         modifier =
             Modifier
-                .padding(end = 28.dp, top = 28.dp, bottom = 28.dp)
-                .width(PanelWidth)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(24.dp))
-                .background(PanelColor)
-                .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyUp &&
-                        event.key == Key.Back &&
-                        subPage != null
-                    ) {
-                        subPage = null
-                        true
-                    } else {
-                        false
-                    }
-                },
+                .fillMaxWidth()
+                .clip(cardShape)
+                .background(CardBg)
+                .border(
+                    width = 1.dp,
+                    color = if (focused) GlowCyan else Color.Transparent,
+                    shape = cardShape,
+                )
+                .onFocusChanged { focused = it.isFocused }
+                .touchClickable(onClick = onOpenReplies)
+                .padding(16.dp),
     ) {
-        CompositionLocalProvider(
-            LocalMenuFocusStateData provides MenuFocusStateData(focusState = focusState),
-        ) {
-            val currentPage = subPage
-            if (currentPage != null) {
-                val options = optionsFor(currentPage)
-                val selectedIndex = options.indexOfFirst { it.selected }.takeIf { it >= 0 } ?: 0
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AsyncImage(
+                    model = comment.avatar,
+                    contentDescription = "${comment.userName}头像",
+                    modifier = Modifier.size(42.dp).clip(CircleShape),
+                    contentScale = ContentScale.Crop,
+                )
 
-                LaunchedEffect(currentPage) {
-                    delay(60)
-                    runCatching { subFocusRequester.requestFocus() }
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = comment.userName,
+                            color = AccentCyan,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        if (comment.level > 0) {
+                            Text(
+                                text = "LV${comment.level}",
+                                color = TextSecondary,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                        if (comment.isUp) BadgeTag("UP")
+                        if (comment.likeCount > 1000) BadgeTag("置顶")
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+
+                    Text(
+                        text = comment.message,
+                        color = TextPrimary,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = maxLines,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (it.hasVisualOverflow) isTextOverflowing = true },
+                        modifier = Modifier.animateContentSize(),
+                    )
+
+                    if (comment.pictures.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            comment.pictures.take(3).forEachIndexed { index, url ->
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .size(92.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .touchClickable(onClick = onOpenReplies),
+                                ) {
+                                    AsyncImage(
+                                        model = url,
+                                        contentDescription = "评论图片 ${index + 1}",
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SmallActionButton(
+                            text = "${comment.likeCount}",
+                            icon = if (comment.isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                            onClick = onToggleLike,
+                            enabled = !isLiking,
+                        )
+
+                        SmallActionButton(
+                            text = "踩",
+                            icon = Icons.Outlined.ThumbUp,
+                            onClick = {},
+                        )
+
+                        if (isTextOverflowing) {
+                            SmallActionButton(
+                                text = if (isTextExpanded) "收起" else "展开",
+                                icon = if (isTextExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                onClick = onToggleTextExpand,
+                            )
+                        }
+
+                        Spacer(Modifier.weight(1f))
+
+                        val timeText = remember(comment.ctime) { comment.ctime.formatCommentTime() }
+                        if (timeText.isNotEmpty()) {
+                            Text(
+                                text = timeText,
+                                color = TextSecondary,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
                 }
+            }
 
+            if (comment.replyCount > 0) {
+                Spacer(Modifier.height(10.dp))
                 Column(
                     modifier =
                         Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                            .fillMaxWidth()
+                            .padding(start = 54.dp),
                 ) {
+                    val preview = previewReplies.firstOrNull()
+                    if (preview != null) {
+                        Text(
+                            text = "${preview.userName}: ${preview.message}",
+                            color = TextPrimary.copy(alpha = 0.92f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
                     Text(
-                        text = currentPage.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = ItemTextColor,
-                        fontWeight = FontWeight.Bold,
+                        text = "共 ${comment.replyCount} 条回复",
+                        color = AccentCyan,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReplyRootCard(
+    comment: Comment,
+    isLiking: Boolean,
+    onToggleLike: () -> Unit,
+    onImageClick: (List<String>, Int) -> Unit,
+) {
+    val cardShape: Shape = RoundedCornerShape(16.dp)
+    val focusRequester = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(comment.rpid) {
+        delay(60)
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester)
+                .onFocusChanged { focused = it.isFocused }
+                .clip(cardShape)
+                .background(CardBg)
+                .border(
+                    width = 1.dp,
+                    color = if (focused) GlowCyan else Color.Transparent,
+                    shape = cardShape,
+                )
+                .padding(16.dp),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AsyncImage(
+                    model = comment.avatar,
+                    contentDescription = "${comment.userName}头像",
+                    modifier = Modifier.size(42.dp).clip(CircleShape),
+                    contentScale = ContentScale.Crop,
+                )
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = comment.userName,
+                            color = AccentCyan,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        if (comment.level > 0) {
+                            Text(
+                                text = "LV${comment.level}",
+                                color = TextSecondary,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                        if (comment.isUp) BadgeTag("UP")
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+
+                    Text(
+                        text = comment.message,
+                        color = TextPrimary,
+                        style = MaterialTheme.typography.bodyLarge,
                     )
 
-                    Spacer(Modifier.height(14.dp))
-
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (options.isEmpty()) {
-                            Text(
-                                text = "暂无可选项",
-                                color = ItemSubTextColor,
-                                modifier = Modifier.padding(vertical = 12.dp),
-                            )
-                        } else {
-                            options.forEachIndexed { index, option ->
-                                SubOptionRow(
-                                    option = option,
+                    if (comment.pictures.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            comment.pictures.forEachIndexed { index, url ->
+                                Box(
                                     modifier =
-                                        Modifier.then(
-                                            if (index == selectedIndex) {
-                                                Modifier.focusRequester(subFocusRequester)
-                                            } else {
-                                                Modifier
-                                            },
-                                        ),
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(
-                        modifier =
-                            Modifier
-                                .width(118.dp)
-                                .fillMaxHeight()
-                                .verticalScroll(rememberScrollState())
-                                .onPreviewKeyEvent { event ->
-                                    if (event.type == KeyEventType.KeyUp) {
-                                        if (event.key == Key.Enter ||
-                                            event.key == Key.DirectionCenter
-                                        ) {
-                                            return@onPreviewKeyEvent false
-                                        }
-                                        return@onPreviewKeyEvent true
-                                    }
-                                    if (event.key == Key.DirectionRight) {
-                                        focusState = MenuFocusState.Menu
-                                        runCatching { rightFirstFocusRequester.requestFocus() }
-                                        return@onPreviewKeyEvent true
-                                    }
-                                    false
-                                },
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        NavCategory.entries.forEachIndexed { index, category ->
-                            val selected = selectedCategory == category
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(44.dp)
-                                        .clip(RoundedCornerShape(22.dp))
-                                        .background(
-                                            if (selected) NavSelectedColor else Color.Transparent,
-                                        )
-                                        .then(
-                                            if (index == 0) {
-                                                Modifier.focusRequester(navFocusRequester)
-                                            } else {
-                                                Modifier
-                                            },
-                                        )
-                                        .onFocusChanged {
-                                            if (it.hasFocus) {
-                                                selectedCategory = category
-                                                focusState = MenuFocusState.MenuNav
-                                            }
-                                        }
-                                        .touchClickable(
-                                            onClick = {
-                                                selectedCategory = category
-                                                focusState = MenuFocusState.Menu
-                                                runCatching {
-                                                    rightFirstFocusRequester.requestFocus()
-                                                }
-                                            },
-                                        ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = category.title,
-                                    color =
-                                        if (selected) NavSelectedTextColor else NavTextColor,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight =
-                                        if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1,
-                                )
+                                        Modifier
+                                            .size(96.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .touchClickable(
+                                                onClick = { onImageClick(comment.pictures, index) },
+                                            ),
+                                ) {
+                                    AsyncImage(
+                                        model = url,
+                                        contentDescription = "回复图片 ${index + 1}",
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                }
                             }
                         }
                     }
 
-                    Column(
-                        modifier =
-                            Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Spacer(Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        settings.forEachIndexed { index, spec ->
-                            SettingRow(
-                                modifier =
-                                    Modifier.then(
-                                        if (index == 0) {
-                                            Modifier.focusRequester(rightFirstFocusRequester)
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
-                                spec = spec,
-                                focusedKey = focusedKey,
-                                onFocused = { focusedKey = it },
+                        SmallActionButton(
+                            text = "${comment.likeCount}",
+                            icon = if (comment.isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                            onClick = onToggleLike,
+                            enabled = !isLiking,
+                        )
+
+                        Spacer(Modifier.weight(1f))
+
+                        val timeText = remember(comment.ctime) { comment.ctime.formatCommentTime() }
+                        if (timeText.isNotEmpty()) {
+                            Text(
+                                text = timeText,
+                                color = TextSecondary,
+                                style = MaterialTheme.typography.labelMedium,
                             )
                         }
                     }
@@ -872,138 +986,569 @@ private fun MenuControllerContent(
 }
 
 @Composable
-private fun SubOptionRow(
-    option: SubOption,
-    modifier: Modifier = Modifier,
+private fun ReplyDetailItem(
+    comment: Comment,
+    isLiking: Boolean,
+    isTextExpanded: Boolean,
+    onToggleTextExpand: () -> Unit,
+    onToggleLike: () -> Unit,
+    onImageClick: (List<String>, Int) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var isTextOverflowing by remember(comment.rpid) { mutableStateOf(false) }
+    val maxLines = if (isTextExpanded) Int.MAX_VALUE else 6
+    val shape: Shape = RoundedCornerShape(14.dp)
 
     Box(
         modifier =
-            modifier
+            Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(
-                    when {
-                        focused -> ItemFocusColor
-                        option.selected -> ItemFocusColor.copy(alpha = 0.55f)
-                        else -> Color.Transparent
-                    },
+                .border(
+                    width = 1.dp,
+                    color = if (focused) GlowCyan else Color.Transparent,
+                    shape = shape,
                 )
-                .onFocusChanged { focused = it.isFocused }
-                .touchClickable(onClick = option.onClick)
-                .padding(horizontal = 14.dp, vertical = 13.dp),
+                .onFocusChanged { focused = it.isFocused },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = if (option.selected) "✓" else "  ",
-                style = MaterialTheme.typography.titleMedium,
-                color = ItemTextColor,
-                modifier = Modifier.width(24.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AsyncImage(
+                model = comment.avatar,
+                contentDescription = "${comment.userName}头像",
+                modifier = Modifier.size(36.dp).clip(CircleShape),
+                contentScale = ContentScale.Crop,
             )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = option.label,
-                style = MaterialTheme.typography.titleMedium,
-                color = ItemTextColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = comment.userName,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    if (comment.level > 0) {
+                        Text(
+                            text = "LV${comment.level}",
+                            color = TextSecondary,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    if (comment.isUp) BadgeTag("UP")
+                }
+
+                Spacer(Modifier.height(4.dp))
+
+                Text(
+                    text = comment.message,
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = maxLines,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { if (it.hasVisualOverflow) isTextOverflowing = true },
+                    modifier = Modifier.animateContentSize(),
+                )
+
+                if (comment.pictures.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        comment.pictures.forEachIndexed { index, url ->
+                            val picShape: Shape = RoundedCornerShape(10.dp)
+                            var picFocused by remember(url) { mutableStateOf(false) }
+
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .size(88.dp)
+                                        .clip(picShape)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (picFocused) GlowCyan else Color.Transparent,
+                                            shape = picShape,
+                                        )
+                                        .onFocusChanged { picFocused = it.isFocused }
+                                        .touchClickable(
+                                            onClick = { onImageClick(comment.pictures, index) },
+                                        ),
+                            ) {
+                                AsyncImage(
+                                    model = url,
+                                    contentDescription = "回复图片 ${index + 1}",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SmallActionButton(
+                        text = if (comment.likeCount > 0) "${comment.likeCount}" else "",
+                        icon = if (comment.isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                        onClick = onToggleLike,
+                        enabled = !isLiking,
+                    )
+
+                    SmallActionButton(
+                        text = "",
+                        icon = Icons.Outlined.ThumbUp,
+                        onClick = {},
+                    )
+
+                    if (isTextOverflowing) {
+                        SmallActionButton(
+                            text = if (isTextExpanded) "收起" else "展开",
+                            icon = if (isTextExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            onClick = onToggleTextExpand,
+                        )
+                    }
+
+                    Spacer(Modifier.weight(1f))
+
+                    val timeText = remember(comment.ctime) { comment.ctime.formatCommentTime() }
+                    if (timeText.isNotEmpty()) {
+                        Text(
+                            text = timeText,
+                            color = TextSecondary,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun SettingRow(
-    spec: SettingSpec,
-    focusedKey: String?,
-    onFocused: (String) -> Unit,
-    modifier: Modifier = Modifier,
+private fun ImageViewerOverlay(
+    viewer: ImageViewerState,
+    onDismiss: () -> Unit,
 ) {
-    val focused = focusedKey == spec.key
+    val focusRequester = remember { FocusRequester() }
+    var currentIndex by remember(viewer.index) { mutableStateOf(viewer.index) }
+    val currentUrl =
+        viewer.pictures.getOrNull(currentIndex.coerceIn(viewer.pictures.indices)) ?: return
+
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
 
     Box(
         modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(
-                    when {
-                        focused -> ItemFocusColor
-                        spec.selected -> ItemFocusColor.copy(alpha = 0.55f)
-                        else -> Color.Transparent
-                    },
-                )
-                .onFocusChanged { if (it.isFocused) onFocused(spec.key) }
+            Modifier
+                .fillMaxSize()
+                .background(Color(0xFF17191C))
+                .focusRequester(focusRequester)
+                .focusable()
                 .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyUp) return@onPreviewKeyEvent false
                     when (event.key) {
+                        Key.DirectionCenter, Key.Enter, Key.Back -> {
+                            onDismiss()
+                            true
+                        }
+
                         Key.DirectionLeft -> {
-                            val action = spec.onLeft
-                            if (action != null) {
-                                if (event.type == KeyEventType.KeyDown) action()
-                                true
-                            } else {
-                                false
-                            }
+                            if (currentIndex > 0) currentIndex--
+                            true
                         }
 
                         Key.DirectionRight -> {
-                            val action = spec.onRight
-                            if (action != null) {
-                                if (event.type == KeyEventType.KeyDown) action()
-                                true
-                            } else {
-                                false
-                            }
+                            if (currentIndex < viewer.pictures.lastIndex) currentIndex++
+                            true
                         }
 
                         else -> false
                     }
                 }
-                .touchClickable(onClick = spec.onClick)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .touchClickable(onClick = onDismiss),
+        contentAlignment = Alignment.Center,
     ) {
+        AsyncImage(
+            model = currentUrl,
+            contentDescription = "评论大图",
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 40.dp, vertical = 56.dp)
+                    .touchClickable(onClick = onDismiss),
+            contentScale = ContentScale.Fit,
+        )
+
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier =
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 18.dp, end = 24.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "点击任意处或按返回退出",
+                color = Color.White.copy(alpha = 0.85f),
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+
+        if (viewer.pictures.size > 1) {
+            Text(
+                text = "${currentIndex + 1} / ${viewer.pictures.size}",
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 20.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ComposerOverlay(
+    isReply: Boolean,
+    targetUserName: String?,
+    text: String,
+    onTextChange: (String) -> Unit,
+    onCancel: () -> Unit,
+    onSend: () -> Unit,
+) {
+    val editFocusRequester = remember { FocusRequester() }
+    val configuration = LocalConfiguration.current
+
+    LaunchedEffect(Unit) {
+        delay(100)
+        runCatching { editFocusRequester.requestFocus() }
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.58f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .width((configuration.screenWidthDp * 0.44f).dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF26282D))
+                    .padding(20.dp),
+        ) {
+            Column {
                 Text(
-                    text = spec.title,
+                    text = if (isReply) "回复 @${targetUserName ?: ""}" else "发表评论",
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium,
-                    color = ItemTextColor,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                if (!spec.subtitle.isNullOrBlank()) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = spec.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ItemSubTextColor,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+
+                Spacer(Modifier.height(12.dp))
+
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF181A1E))
+                            .padding(12.dp),
+                ) {
+                    if (text.isEmpty()) {
+                        Text(
+                            text = "说点什么...",
+                            color = TextSecondary,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    BasicTextField(
+                        value = text,
+                        onValueChange = onTextChange,
+                        textStyle = TextStyle(color = TextPrimary, fontSize = 16.sp),
+                        cursorBrush = SolidColor(AccentCyan),
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .focusRequester(editFocusRequester),
                     )
                 }
+
+                Spacer(Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                ) {
+                    PillButton("取消") { onCancel() }
+                    PillButton("发送", primary = true) { onSend() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SortChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape: Shape = RoundedCornerShape(20.dp)
+
+    val containerColor =
+        when {
+            focused -> FocusTagBg
+            selected -> SelectedTagDeepBlue
+            else -> Color(0xFF2C2F34)
+        }
+    val contentColor =
+        when {
+            focused -> FocusTagText
+            selected -> SelectedTagText
+            else -> TextPrimary
+        }
+
+    Box(
+        modifier =
+            Modifier
+                .clip(shape)
+                .background(containerColor)
+                .border(
+                    width = 1.dp,
+                    color = if (selected) GlowCyan.copy(alpha = 0.35f) else Color.Transparent,
+                    shape = shape,
+                )
+                .onFocusChanged { focused = it.isFocused }
+                .touchClickable(onClick = onClick)
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = text,
+            color = contentColor,
+            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Normal,
+        )
+    }
+}
+
+@Composable
+private fun BackCircleButton(onClick: () -> Unit) {
+    val shape: Shape = CircleShape
+
+    Box(
+        modifier =
+            Modifier
+                .size(44.dp)
+                .clip(shape)
+                .background(Color(0xFFE6F5FF))
+                .touchClickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+            contentDescription = "返回",
+            tint = Color(0xFF162633),
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+@Composable
+private fun IconButtonSurface(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape: Shape = RoundedCornerShape(20.dp)
+
+    Box(
+        modifier =
+            Modifier
+                .clip(shape)
+                .background(if (focused) FocusTagBg else Color(0xFF2D3036))
+                .onFocusChanged { focused = it.isFocused }
+                .touchClickable(onClick = onClick)
+                .padding(9.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = if (focused) FocusTagText else TextPrimary,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun SmallActionButton(
+    text: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape: Shape = RoundedCornerShape(8.dp)
+
+    Box(
+        modifier =
+            Modifier
+                .clip(shape)
+                .background(if (focused) FocusBlueCard else Color.Transparent)
+                .onFocusChanged { focused = it.isFocused }
+                .then(if (enabled) Modifier.touchClickable(onClick = onClick) else Modifier)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = text,
+                tint = if (focused) AccentCyan else TextPrimary.copy(alpha = 0.92f),
+                modifier = Modifier.size(18.dp),
+            )
+            if (text.isNotEmpty()) {
+                Text(
+                    text = text,
+                    color = if (focused) AccentCyan else TextPrimary.copy(alpha = 0.92f),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PillButton(
+    text: String,
+    primary: Boolean = false,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape: Shape = RoundedCornerShape(18.dp)
+
+    val bg =
+        when {
+            primary && focused -> Color(0xFFB4E3FF)
+            primary -> Color(0xFF8FD3FF)
+            focused -> Color(0xFF4A4F58)
+            else -> Color(0xFF34373D)
+        }
+    val fg =
+        when {
+            primary -> Color(0xFF102130)
+            focused -> Color.White
+            else -> TextPrimary
+        }
+
+    Box(
+        modifier =
+            Modifier
+                .clip(shape)
+                .background(bg)
+                .onFocusChanged { focused = it.isFocused }
+                .touchClickable(onClick = onClick)
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = text,
+            color = fg,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun BadgeTag(text: String) {
+    Box(
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(BadgeBg)
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = text,
+            color = Color.White,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+internal fun CommentCard(
+    comment: Comment,
+    compact: Boolean,
+    isLiking: Boolean,
+    showReplyButton: Boolean,
+    isExpanded: Boolean,
+    isLoadingReplies: Boolean,
+    isTextExpanded: Boolean,
+    onToggleTextExpand: () -> Unit,
+    onToggleReplies: () -> Unit,
+    onToggleLike: () -> Unit,
+    onImageClick: (List<String>, Int) -> Unit,
+    indent: Dp = 0.dp,
+    previewReplyCount: Int = 0,
+) {
+    Box(Modifier.padding(start = indent)) {
+        MainCommentItem(
+            comment = comment,
+            previewReplies = emptyList(),
+            isLiking = isLiking,
+            isTextExpanded = isTextExpanded,
+            onToggleTextExpand = onToggleTextExpand,
+            onOpenReplies = onToggleReplies,
+            onToggleLike = onToggleLike,
+        )
+    }
+}
+
+@Composable
+internal fun ReplyFooterRow(
+    replyList: ReplyListState,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = ReplyIndent + 8.dp, top = 4.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when {
+            replyList.initialError -> {
+                Text("回复加载失败", color = MaterialTheme.colorScheme.error)
+                PillButton("重试", primary = true, onClick = onRetry)
             }
 
-            Spacer(Modifier.width(12.dp))
+            replyList.loadMoreError -> {
+                Text("加载失败", color = MaterialTheme.colorScheme.error)
+                PillButton("重试", primary = true, onClick = onLoadMore)
+            }
 
-            Text(
-                text = spec.value,
-                style = MaterialTheme.typography.titleMedium,
-                color = ItemValueColor,
-                maxLines = 1,
-            )
+            replyList.initialLoading || replyList.loadingMore -> {
+                Text("回复加载中…", color = TextSecondary)
+            }
 
-            if (spec.showArrow) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "›",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = ItemValueColor,
-                )
+            else -> {
+                PillButton("更多回复", onClick = onLoadMore)
             }
         }
     }
