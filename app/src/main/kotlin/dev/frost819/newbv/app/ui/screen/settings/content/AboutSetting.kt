@@ -77,7 +77,7 @@ fun AboutSetting(modifier: Modifier = Modifier) {
         }
         Text(
             modifier = Modifier.align(Alignment.BottomCenter),
-            text = "https://github.com/Frost819/newBV",
+            text = "github.com/Donknowwhat/newBV 注：切勿在中国大陆使用，如有相关需求请使用云视听小电视",
         )
     }
 
