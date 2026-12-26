@@ -69,6 +69,11 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
+private fun sha256Hex(input: String): String {
+    val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+    return bytes.joinToString("") { "%02x".format(it) }
+}
+
 data class SkipSegment(
     val uuid: String,
     val category: String,
@@ -379,11 +384,6 @@ object SkipAssistantRepo {
         }
 
         return Regex("BV[0-9A-Za-z]{10}").find(uiState.toString())?.value
-    }
-
-    private fun sha256Hex(input: String): String {
-        val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
     }
 
     private fun httpGet(urlStr: String): String {
@@ -952,7 +952,7 @@ private fun SubmitDialogButton(
                     }
                 }
                 .focusable()
-                .touchClickable { if (enabled) onClick() }
+                .touchClickable(onClick = { if (enabled) onClick() })
                 .padding(horizontal = 22.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
