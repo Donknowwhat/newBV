@@ -1,5 +1,6 @@
 package dev.frost819.newbv.app.ui.component.player.menu
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
@@ -44,6 +45,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.frost819.newbv.app.entity.player.VideoAspectRatio
@@ -61,30 +63,31 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.round
 
-private val PanelColor = Color(0xFF1B2633).copy(alpha = 0.94f)
-private val NavSelectedColor = Color(0xFFC8ECFA)
-private val NavSelectedTextColor = Color(0xFF172431)
+private val NavPaneBg = Color(0xFF1E1F22)
+private val RightPaneBg = Color.Black
+private val FocusBg = Color.White
+private val FocusBlue = Color(0xFF6FD8FF)
+private val FocusTextDark = Color(0xFF15222C)
+
+private val NavSelectedBg = Color(0xFF2B2D31)
 private val NavTextColor = Color(0xFFD7E1EA)
 private val ItemTextColor = Color(0xFFF0F5FA)
 private val ItemSubTextColor = Color(0xFFA5B2BF)
 private val ItemValueColor = Color(0xFFD6E1EB)
-private val ItemFocusColor = Color(0xFF2580AA)
-private val NavFocusBg = Color(0xFF2B82AD)
-private val FocusGlow = Color(0xFF7FD8FF)
 
-private val PanelWidth = 430.dp
+private val PanelWidth = 400.dp
 
 private enum class NavCategory(val title: String) {
-    Picture("画面"),
+    Picture("画质"),
     PlaySpeed("倍速"),
     Audio("声音"),
     Danmaku("弹幕"),
-    Other("其他"),
+    Other("其它"),
 }
 
 private enum class SubPage(val title: String) {
-    Aspect("画面比例"),
-    Quality("分辨率"),
+    Quality("画质"),
+    Aspect("屏幕比例"),
     Codec("编码"),
     Rotation("旋转"),
     Audio("音轨"),
@@ -119,11 +122,12 @@ private fun VideoAspectRatio.toChineseLabel(): String {
     val n = name.lowercase()
     return when {
         n.contains("default") || n.contains("auto") -> "默认"
+        n.contains("stretch") || n.contains("fill") -> "拉伸"
         n.contains("16") && n.contains("9") -> "16:9"
         n.contains("4") && n.contains("3") -> "4:3"
         n.contains("21") && n.contains("9") -> "21:9"
-        n.contains("fill") || n.contains("stretch") -> "拉伸"
-        n.contains("fit") || n.contains("crop") -> "裁剪铺满"
+        n.contains("fit") -> "适应屏幕"
+        n.contains("crop") -> "裁剪铺满"
         n.contains("origin") || n.contains("original") -> "原始大小"
         else -> name
     }
@@ -138,6 +142,19 @@ private fun VideoCodec.toChineseLabel(): String {
         else -> name
     }
 }
+
+private fun aspectLabelOrder(label: String): Int =
+    when (label) {
+        "默认" -> 0
+        "拉伸" -> 1
+        "16:9" -> 2
+        "4:3" -> 3
+        "21:9" -> 4
+        "适应屏幕" -> 5
+        "裁剪铺满" -> 6
+        "原始大小" -> 7
+        else -> 8
+    }
 
 @Composable
 @Suppress("LongParameterList")
@@ -243,9 +260,10 @@ private fun MenuControllerContent(
     onDanmakuAiCloudLevelChange: (Int) -> Unit,
 ) {
     var selectedCategory by remember { mutableStateOf(NavCategory.Picture) }
-    var focusState by remember { mutableStateOf(MenuFocusState.MenuNav) }
+    var focusState by remember { mutableStateOf(MenuFocusState.Menu) }
     var focusedKey by remember { mutableStateOf<String?>(null) }
     var subPage by remember { mutableStateOf<SubPage?>(null) }
+    var openedAt by remember { mutableStateOf(0L) }
 
     val scope = rememberCoroutineScope()
     val navFocusRequester = remember { FocusRequester() }
@@ -254,13 +272,20 @@ private fun MenuControllerContent(
 
     LaunchedEffect(show) {
         if (show) {
+            openedAt = SystemClock.uptimeMillis()
+            selectedCategory = NavCategory.Picture
+            subPage = null
+            focusedKey = "quality"
+            focusState = MenuFocusState.Menu
             delay(120)
-            runCatching { navFocusRequester.requestFocus() }
+            runCatching { rightFirstFocusRequester.requestFocus() }
         }
     }
 
     LaunchedEffect(selectedCategory) {
-        focusedKey = null
+        if (subPage == null && show) {
+            focusedKey = "quality"
+        }
     }
 
     LaunchedEffect(subPage) {
@@ -272,18 +297,21 @@ private fun MenuControllerContent(
 
     fun optionsFor(page: SubPage): List<SubOption> =
         when (page) {
-            SubPage.Aspect ->
-                VideoAspectRatio.entries.map { ratio ->
-                    SubOption(
-                        key = ratio.name,
-                        label = ratio.toChineseLabel(),
-                        selected = ratio == uiState.aspectRatio,
-                        onClick = {
-                            onAspectRatioChange(ratio)
-                            subPage = null
-                        },
-                    )
-                }
+            SubPage.Aspect -> {
+                VideoAspectRatio.entries
+                    .sortedBy { aspectLabelOrder(it.toChineseLabel()) }
+                    .map { ratio ->
+                        SubOption(
+                            key = ratio.name,
+                            label = ratio.toChineseLabel(),
+                            selected = ratio == uiState.aspectRatio,
+                            onClick = {
+                                onAspectRatioChange(ratio)
+                                subPage = null
+                            },
+                        )
+                    }
+            }
 
             SubPage.Quality -> {
                 val current = uiState.mediaProfileState.qualityId
@@ -443,20 +471,20 @@ private fun MenuControllerContent(
                 buildList {
                     add(
                         SettingSpec(
-                            key = "aspect",
-                            title = "画面比例",
-                            value = aspectText,
+                            key = "quality",
+                            title = "画质",
+                            value = qualityText,
                             showArrow = true,
-                            onClick = { subPage = SubPage.Aspect },
+                            onClick = { subPage = SubPage.Quality },
                         ),
                     )
                     add(
                         SettingSpec(
-                            key = "quality",
-                            title = "分辨率",
-                            value = qualityText,
+                            key = "aspect",
+                            title = "屏幕比例",
+                            value = aspectText,
                             showArrow = true,
-                            onClick = { subPage = SubPage.Quality },
+                            onClick = { subPage = SubPage.Aspect },
                         ),
                     )
                     add(
@@ -709,15 +737,24 @@ private fun MenuControllerContent(
                 .padding(end = 28.dp, top = 28.dp, bottom = 28.dp)
                 .width(PanelWidth)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(24.dp))
-                .background(PanelColor)
+                .clip(RoundedCornerShape(22.dp))
+                .background(if (subPage != null) RightPaneBg else NavPaneBg)
                 .onPreviewKeyEvent { event ->
+                    val isConfirm =
+                        event.key == Key.Enter || event.key == Key.DirectionCenter
+                    if (isConfirm && event.type == KeyEventType.KeyDown) {
+                        val elapsed = SystemClock.uptimeMillis() - openedAt
+                        if (elapsed < 350L || event.nativeKeyEvent.repeatCount > 0) {
+                            return@onPreviewKeyEvent true
+                        }
+                    }
                     if (event.type == KeyEventType.KeyDown &&
                         event.key == Key.Back &&
                         subPage != null
                     ) {
                         subPage = null
                         focusState = MenuFocusState.Menu
+                        focusedKey = "quality"
                         scope.launch {
                             delay(50)
                             runCatching { rightFirstFocusRequester.requestFocus() }
@@ -740,20 +777,21 @@ private fun MenuControllerContent(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                            .background(RightPaneBg)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
                     Text(
                         text = currentPage.title,
-                        style = MaterialTheme.typography.titleLarge,
                         color = ItemTextColor,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                     )
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(10.dp))
 
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth().weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         itemsIndexed(options, key = { _, option -> option.key }) { index, option ->
                             SubOptionRow(
@@ -773,45 +811,54 @@ private fun MenuControllerContent(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                            .background(NavPaneBg),
                     verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Column(
                         modifier =
                             Modifier
-                                .width(118.dp)
-                                .fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                .width(96.dp)
+                                .fillMaxHeight()
+                                .background(NavPaneBg)
+                                .padding(horizontal = 8.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         NavCategory.entries.forEachIndexed { index, category ->
                             val selected = selectedCategory == category
                             var navFocused by remember(category) { mutableStateOf(false) }
-                            val shape = RoundedCornerShape(22.dp)
+                            val shape = RoundedCornerShape(18.dp)
 
                             Box(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
-                                        .height(46.dp)
+                                        .height(38.dp)
+                                        .shadow(
+                                            elevation = if (navFocused) 12.dp else 0.dp,
+                                            shape = shape,
+                                            ambientColor = FocusBlue,
+                                            spotColor = FocusBlue,
+                                        )
                                         .clip(shape)
                                         .background(
                                             when {
-                                                navFocused -> NavFocusBg
-                                                selected -> NavSelectedColor
+                                                navFocused -> FocusBg
+                                                selected -> NavSelectedBg
                                                 else -> Color.Transparent
                                             },
                                         )
                                         .border(
                                             width = if (navFocused) 2.dp else 0.dp,
-                                            color = if (navFocused) FocusGlow else Color.Transparent,
+                                            color =
+                                                if (navFocused) FocusBlue else Color.Transparent,
                                             shape = shape,
                                         )
-                                        .shadow(
-                                            elevation = if (navFocused) 10.dp else 0.dp,
-                                            shape = shape,
-                                            ambientColor = FocusGlow,
-                                            spotColor = FocusGlow,
+                                        .then(
+                                            if (index == 0) {
+                                                Modifier.focusRequester(navFocusRequester)
+                                            } else {
+                                                Modifier
+                                            },
                                         )
                                         .onFocusChanged {
                                             navFocused = it.isFocused
@@ -829,6 +876,7 @@ private fun MenuControllerContent(
                                                     -> {
                                                         selectedCategory = category
                                                         focusState = MenuFocusState.Menu
+                                                        focusedKey = "quality"
                                                         scope.launch {
                                                             delay(50)
                                                             runCatching {
@@ -843,18 +891,12 @@ private fun MenuControllerContent(
                                                 false
                                             }
                                         }
-                                        .then(
-                                            if (index == 0) {
-                                                Modifier.focusRequester(navFocusRequester)
-                                            } else {
-                                                Modifier
-                                            },
-                                        )
                                         .focusable()
                                         .touchClickable(
                                             onClick = {
                                                 selectedCategory = category
                                                 focusState = MenuFocusState.Menu
+                                                focusedKey = "quality"
                                                 scope.launch {
                                                     delay(50)
                                                     runCatching {
@@ -868,12 +910,8 @@ private fun MenuControllerContent(
                                 Text(
                                     text = category.title,
                                     color =
-                                        when {
-                                            navFocused -> Color.White
-                                            selected -> NavSelectedTextColor
-                                            else -> NavTextColor
-                                        },
-                                    style = MaterialTheme.typography.titleMedium,
+                                        if (navFocused) FocusTextDark else NavTextColor,
+                                    fontSize = 13.sp,
                                     fontWeight =
                                         if (selected || navFocused) {
                                             FontWeight.Bold
@@ -890,8 +928,10 @@ private fun MenuControllerContent(
                         modifier =
                             Modifier
                                 .weight(1f)
-                                .fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                .fillMaxHeight()
+                                .background(RightPaneBg)
+                                .padding(horizontal = 10.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         itemsIndexed(settings, key = { _, spec -> spec.key }) { index, spec ->
                             SettingRow(
@@ -926,34 +966,29 @@ private fun SubOptionRow(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(10.dp)
 
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(shape)
-                .background(
-                    when {
-                        focused -> ItemFocusColor
-                        option.selected -> ItemFocusColor.copy(alpha = 0.45f)
-                        else -> Color.Transparent
-                    },
+                .shadow(
+                    elevation = if (focused) 12.dp else 0.dp,
+                    shape = shape,
+                    ambientColor = FocusBlue,
+                    spotColor = FocusBlue,
                 )
+                .clip(shape)
+                .background(if (focused) FocusBg else Color.Transparent)
                 .border(
                     width = if (focused) 2.dp else 0.dp,
-                    color = if (focused) FocusGlow else Color.Transparent,
+                    color = if (focused) FocusBlue else Color.Transparent,
                     shape = shape,
-                )
-                .shadow(
-                    elevation = if (focused) 10.dp else 0.dp,
-                    shape = shape,
-                    ambientColor = FocusGlow,
-                    spotColor = FocusGlow,
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown &&
+                        event.nativeKeyEvent.repeatCount == 0 &&
                         (event.key == Key.Enter || event.key == Key.DirectionCenter)
                     ) {
                         option.onClick()
@@ -964,20 +999,20 @@ private fun SubOptionRow(
                 }
                 .focusable()
                 .touchClickable(onClick = option.onClick)
-                .padding(horizontal = 14.dp, vertical = 13.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = if (option.selected) "✓" else "  ",
-                style = MaterialTheme.typography.titleMedium,
-                color = if (focused) Color.White else ItemTextColor,
-                modifier = Modifier.width(24.dp),
+                color = if (focused) FocusTextDark else ItemTextColor,
+                fontSize = 13.sp,
+                modifier = Modifier.width(20.dp),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = option.label,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (focused) Color.White else ItemTextColor,
+                color = if (focused) FocusTextDark else ItemTextColor,
+                fontSize = 13.sp,
                 fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -995,30 +1030,24 @@ private fun SettingRow(
     modifier: Modifier = Modifier,
 ) {
     val focused = focusedKey == spec.key
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(10.dp)
 
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(shape)
-                .background(
-                    when {
-                        focused -> ItemFocusColor
-                        spec.selected -> ItemFocusColor.copy(alpha = 0.45f)
-                        else -> Color(0xFF22303E).copy(alpha = 0.35f)
-                    },
-                )
-                .border(
-                    width = if (focused) 2.dp else 0.dp,
-                    color = if (focused) FocusGlow else Color.Transparent,
-                    shape = shape,
-                )
                 .shadow(
                     elevation = if (focused) 12.dp else 0.dp,
                     shape = shape,
-                    ambientColor = FocusGlow,
-                    spotColor = FocusGlow,
+                    ambientColor = FocusBlue,
+                    spotColor = FocusBlue,
+                )
+                .clip(shape)
+                .background(if (focused) FocusBg else Color.Transparent)
+                .border(
+                    width = if (focused) 2.dp else 0.dp,
+                    color = if (focused) FocusBlue else Color.Transparent,
+                    shape = shape,
                 )
                 .onFocusChanged { if (it.isFocused) onFocused(spec.key) }
                 .onPreviewKeyEvent { event ->
@@ -1048,7 +1077,9 @@ private fun SettingRow(
                         }
 
                         Key.DirectionCenter, Key.Enter -> {
-                            spec.onClick()
+                            if (event.nativeKeyEvent.repeatCount == 0) {
+                                spec.onClick()
+                            }
                             true
                         }
 
@@ -1057,7 +1088,7 @@ private fun SettingRow(
                 }
                 .focusable()
                 .touchClickable(onClick = spec.onClick)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1066,40 +1097,40 @@ private fun SettingRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = spec.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (focused) Color.White else ItemTextColor,
+                    color = if (focused) FocusTextDark else ItemTextColor,
+                    fontSize = 13.sp,
                     fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!spec.subtitle.isNullOrBlank()) {
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = spec.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (focused) Color(0xFFE4F7FF) else ItemSubTextColor,
+                        color = if (focused) Color(0xFF3A4A57) else ItemSubTextColor,
+                        fontSize = 10.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(8.dp))
 
             Text(
                 text = spec.value,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (focused) Color.White else ItemValueColor,
+                color = if (focused) FocusTextDark else ItemValueColor,
+                fontSize = 12.sp,
                 fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 1,
             )
 
             if (spec.showArrow) {
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = "›",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = if (focused) Color.White else ItemValueColor,
+                    color = if (focused) FocusTextDark else ItemValueColor,
+                    fontSize = 14.sp,
                 )
             }
         }
