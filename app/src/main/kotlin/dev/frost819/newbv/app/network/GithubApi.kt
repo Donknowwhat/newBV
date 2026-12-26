@@ -27,12 +27,19 @@ import java.io.File
 /**
  * GitHub Releases API 封装。
  *
- * 用于检查更新和下载 APK。仓库地址：`Frost819/newBV`。
- * 下载通过 `ghfast.top` 代理加速国内访问。
+ * 用于检查更新和下载 APK。仓库地址：`Donknowwhat/newBV`。
+ * 下载支持多个国内镜像自动回退加速。
  */
 object GithubApi {
-    private const val OWNER = "Frost819"
+    private const val OWNER = "Donknowwhat"
     private const val REPO = "newBV"
+
+    private val mirrorPrefixes =
+        listOf(
+            "https://ghfast.top/",
+            "https://gh-proxy.com/",
+            "https://ghproxy.net/",
+        )
 
     private val json =
         Json {
@@ -103,15 +110,31 @@ object GithubApi {
                 }?.browserDownloadUrl
                 ?: throw IllegalStateException("Didn't find download url")
 
-        client
-            .prepareRequest {
-                url(toGhProxyUrl(downloadUrl))
-                onDownload { downloaded, total ->
-                    onProgress(downloaded, total ?: 0)
-                }
-            }.execute { response ->
-                response.bodyAsChannel().copyTo(file.outputStream())
+        var lastError: Throwable? = null
+        for (prefix in mirrorPrefixes) {
+            try {
+                val mirrorUrl = "$prefix$downloadUrl"
+                file.parentFile?.mkdirs()
+                client
+                    .prepareRequest {
+                        url(mirrorUrl)
+                        onDownload { downloaded, total ->
+                            onProgress(downloaded, total ?: 0)
+                        }
+                    }.execute { response ->
+                        val status = response.status.value
+                        if (status !in 200..299) {
+                            error("HTTP $status")
+                        }
+                        response.bodyAsChannel().copyTo(file.outputStream())
+                    }
+                return
+            } catch (t: Throwable) {
+                lastError = t
+                runCatching { if (file.exists()) file.delete() }
             }
+        }
+        throw lastError ?: IllegalStateException("下载更新失败")
     }
 
     private fun checkErrorMessage(data: String) {
@@ -122,6 +145,4 @@ object GithubApi {
             error(responseObject["message"]!!.jsonPrimitive.content)
         }
     }
-
-    private fun toGhProxyUrl(originalUrl: String): String = "https://ghfast.top/$originalUrl"
 }
