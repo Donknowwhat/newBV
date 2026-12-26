@@ -564,7 +564,10 @@ fun VideoPlayerController(
                     onToggleLoop = { onToggleLoop() },
                     onGoToUpPage = onGoToUpPage,
                     onShowInteraction = onShowInteraction,
-                    onShowComments = onShowComments,
+                    onShowComments = {
+                        onShowComments()
+                        onPlay()
+                    },
                 )
 
                 VideoListController(
@@ -646,6 +649,8 @@ fun VideoPlayerController(
                     onSubtitleBottomPadding = {
                         onSubtitleSettingChange(SubtitleSettingAction.SetBottomPadding(it))
                     },
+                    currentTimeMs = seekerState.value.currentTime,
+                    totalDurationMs = seekerState.value.totalDuration,
                 )
             }
         }
