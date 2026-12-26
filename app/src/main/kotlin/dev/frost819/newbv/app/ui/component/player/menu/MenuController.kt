@@ -853,7 +853,7 @@ private fun MenuControllerContent(
                         false
                     }
                 },
-        shape = RoundedCornerShape(24.dp),
+        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(24.dp)),
         colors =
             SurfaceDefaults.colors(
                 containerColor = PanelColor,
@@ -986,7 +986,10 @@ private fun MenuControllerContent(
                                     focusState = MenuFocusState.Menu
                                     runCatching { rightFirstFocusRequester.requestFocus() }
                                 },
-                                shape = RoundedCornerShape(22.dp),
+                                shape =
+                                    ClickableSurfaceDefaults.shape(
+                                        shape = RoundedCornerShape(22.dp),
+                                    ),
                                 colors =
                                     ClickableSurfaceDefaults.colors(
                                         containerColor =
@@ -1053,7 +1056,7 @@ private fun SubOptionRow(
     Surface(
         modifier = modifier.fillMaxWidth(),
         onClick = option.onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor =
@@ -1130,7 +1133,7 @@ private fun SettingRow(
                 }
                 .touchClickable(onClick = spec.onClick),
         onClick = spec.onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor =
