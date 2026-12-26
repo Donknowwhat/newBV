@@ -15,6 +15,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 object HomeRoute
 
+/** 刷刷视频流页面。 */
+@Serializable
+object BrushVideoRoute
+
 // ── 视频详情 ──────────────────────────────────────────────────────────
 
 /** 视频详情页。 */
