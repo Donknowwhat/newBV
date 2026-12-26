@@ -746,7 +746,7 @@ private fun MainCommentItem(
                 .onFocusChanged { focused = it.isFocused }
                 .touchClickable(onClick = onOpenReplies),
         onClick = onOpenReplies,
-        shape = cardShape,
+        shape = ClickableSurfaceDefaults.shape(shape = cardShape),
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor = CardBg,
@@ -921,7 +921,7 @@ private fun ReplyRootCard(
                     shape = cardShape,
                     cornerRadiusDp = 16.dp,
                 ),
-        shape = cardShape,
+        shape = ClickableSurfaceDefaults.shape(shape = cardShape),
         colors =
             SurfaceDefaults.colors(
                 containerColor = CardBg,
@@ -1046,7 +1046,7 @@ private fun ReplyDetailItem(
                     cornerRadiusDp = 14.dp,
                 )
                 .onFocusChanged { focused = it.isFocused },
-        shape = shape,
+        shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors =
             SurfaceDefaults.colors(
                 containerColor = Color.Transparent,
@@ -1118,7 +1118,7 @@ private fun ReplyDetailItem(
                                             onClick = { onImageClick(comment.pictures, index) },
                                         ),
                                 onClick = { onImageClick(comment.pictures, index) },
-                                shape = picShape,
+                                shape = RoundedCornerShape(10.dp),
                             ) {
                                 AsyncImage(
                                     model = url,
@@ -1287,7 +1287,7 @@ private fun ComposerOverlay(
     ) {
         Surface(
             modifier = Modifier.width((configuration.screenWidthDp * 0.44f).dp),
-            shape = RoundedCornerShape(18.dp),
+            shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(18.dp)),
             colors =
                 SurfaceDefaults.colors(
                     containerColor = Color(0xFF26282D),
@@ -1380,7 +1380,7 @@ private fun SortChip(
                 .onFocusChanged { focused = it.isFocused }
                 .touchClickable(onClick = onClick),
         onClick = onClick,
-        shape = shape,
+        shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor = containerColor,
@@ -1413,7 +1413,7 @@ private fun BackCircleButton(onClick: () -> Unit) {
                 )
                 .touchClickable(onClick = onClick),
         onClick = onClick,
-        shape = shape,
+        shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor = Color(0xFFE6F5FF),
@@ -1452,7 +1452,7 @@ private fun IconButtonSurface(
                 .onFocusChanged { focused = it.isFocused }
                 .touchClickable(onClick = onClick),
         onClick = onClick,
-        shape = shape,
+        shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor = if (focused) FocusTagBg else Color(0xFF2D3036),
@@ -1484,7 +1484,7 @@ private fun SmallActionButton(
                 .touchClickable(onClick = onClick),
         onClick = onClick,
         enabled = enabled,
-        shape = shape,
+        shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor = Color.Transparent,
@@ -1517,7 +1517,7 @@ private fun PillButton(
     Surface(
         modifier = Modifier.touchClickable(onClick = onClick),
         onClick = onClick,
-        shape = shape,
+        shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor = if (primary) Color(0xFF8FD3FF) else Color(0xFF34373D),
@@ -1537,7 +1537,7 @@ private fun PillButton(
 @Composable
 private fun BadgeTag(text: String) {
     Surface(
-        shape = RoundedCornerShape(6.dp),
+        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(6.dp)),
         colors = SurfaceDefaults.colors(containerColor = BadgeBg, contentColor = Color.White),
     ) {
         Text(
