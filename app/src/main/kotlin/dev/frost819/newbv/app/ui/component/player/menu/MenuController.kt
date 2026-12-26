@@ -48,9 +48,6 @@ import dev.frost819.newbv.app.viewmodel.player.LocalMenuFocusStateData
 import dev.frost819.newbv.app.viewmodel.player.MenuFocusState
 import dev.frost819.newbv.app.viewmodel.player.MenuFocusStateData
 import dev.frost819.newbv.biliapi.entity.video.Subtitle
-import dev.frost819.newbv.biliapi.entity.video.SubtitleAiStatus
-import dev.frost819.newbv.biliapi.entity.video.SubtitleAiType
-import dev.frost819.newbv.biliapi.entity.video.SubtitleType
 import dev.frost819.newbv.core.focus.touchClickable
 import dev.frost819.newbv.data.datastore.Audio
 import dev.frost819.newbv.data.datastore.DanmakuType
@@ -76,7 +73,6 @@ private enum class NavCategory(val title: String) {
     PlaySpeed("倍速"),
     Audio("声音"),
     Danmaku("弹幕"),
-    Subtitle("字幕"),
     Other("其他"),
 }
 
@@ -91,10 +87,6 @@ private enum class SubPage(val title: String) {
     DanmakuOpacity("不透明度"),
     DanmakuSpeed("弹幕速度"),
     DanmakuAiLevel("AI 云屏蔽等级"),
-    SubtitleTrack("字幕轨道"),
-    SubtitleSize("字幕字号"),
-    SubtitleOpacity("字幕背景不透明度"),
-    SubtitlePadding("字幕底部间距"),
     PlayMode("播放模式"),
 }
 
@@ -209,10 +201,6 @@ fun MenuController(
                 onDanmakuBlockRepeatEnabledChange = onDanmakuBlockRepeatEnabledChange,
                 onDanmakuBlockByUserFilterEnabledChange = onDanmakuBlockByUserFilterEnabledChange,
                 onDanmakuAiCloudLevelChange = onDanmakuAiCloudLevelChange,
-                onSubtitleChange = onSubtitleChange,
-                onSubtitleSizeChange = onSubtitleSizeChange,
-                onSubtitleBackgroundOpacityChange = onSubtitleBackgroundOpacityChange,
-                onSubtitleBottomPadding = onSubtitleBottomPadding,
             )
         }
     }
@@ -245,10 +233,6 @@ private fun MenuControllerContent(
     onDanmakuBlockRepeatEnabledChange: (Boolean) -> Unit,
     onDanmakuBlockByUserFilterEnabledChange: (Boolean) -> Unit,
     onDanmakuAiCloudLevelChange: (Int) -> Unit,
-    onSubtitleChange: (Subtitle) -> Unit,
-    onSubtitleSizeChange: (Int) -> Unit,
-    onSubtitleBackgroundOpacityChange: (Float) -> Unit,
-    onSubtitleBottomPadding: (Int) -> Unit,
 ) {
     var selectedCategory by remember { mutableStateOf(NavCategory.Picture) }
     var focusState by remember { mutableStateOf(MenuFocusState.MenuNav) }
@@ -263,17 +247,6 @@ private fun MenuControllerContent(
         delay(100)
         runCatching { navFocusRequester.requestFocus() }
     }
-
-    val offSubtitle =
-        Subtitle(
-            id = -1,
-            lang = "",
-            langDoc = "关闭",
-            url = "",
-            type = SubtitleType.CC,
-            aiType = SubtitleAiType.Normal,
-            aiStatus = SubtitleAiStatus.None,
-        )
 
     fun optionsFor(page: SubPage): List<SubOption> =
         when (page) {
@@ -408,74 +381,6 @@ private fun MenuControllerContent(
                         selected = uiState.danmakuState.aiCloudLevel == level,
                         onClick = {
                             onDanmakuAiCloudLevelChange(level)
-                            subPage = null
-                        },
-                    )
-                }
-
-            SubPage.SubtitleTrack -> {
-                val tracks = listOf(offSubtitle) + uiState.subtitleList
-                tracks.map { track ->
-                    val label =
-                        if (track.id == -1) {
-                            "关闭"
-                        } else {
-                            track.langDoc.ifBlank { track.lang }.ifBlank { "字幕 ${track.id}" }
-                        }
-                    val isClosed = track.id == -1
-                    val selected =
-                        if (uiState.subtitleId == -1L) {
-                            isClosed
-                        } else {
-                            !isClosed && track.id.toLong() == uiState.subtitleId
-                        }
-
-                    SubOption(
-                        key = track.id.toString(),
-                        label = label,
-                        selected = selected,
-                        onClick = {
-                            onSubtitleChange(track)
-                            subPage = null
-                        },
-                    )
-                }
-            }
-
-            SubPage.SubtitleSize ->
-                listOf(24, 32, 40, 48, 56, 64).map { size ->
-                    SubOption(
-                        key = size.toString(),
-                        label = size.toString(),
-                        selected = uiState.subtitleState.fontSize == size,
-                        onClick = {
-                            onSubtitleSizeChange(size)
-                            subPage = null
-                        },
-                    )
-                }
-
-            SubPage.SubtitleOpacity ->
-                listOf(0.2f, 0.4f, 0.6f, 0.8f, 1f).map { value ->
-                    SubOption(
-                        key = value.toString(),
-                        label = "${(value * 100).toInt()}%",
-                        selected = abs(uiState.subtitleState.opacity - value) < 0.03f,
-                        onClick = {
-                            onSubtitleBackgroundOpacityChange(value)
-                            subPage = null
-                        },
-                    )
-                }
-
-            SubPage.SubtitlePadding ->
-                listOf(0, 10, 20, 30, 40).map { padding ->
-                    SubOption(
-                        key = padding.toString(),
-                        label = padding.toString(),
-                        selected = uiState.subtitleState.bottomPadding == padding,
-                        onClick = {
-                            onSubtitleBottomPadding(padding)
                             subPage = null
                         },
                     )
@@ -747,65 +652,6 @@ private fun MenuControllerContent(
                             key = "danmaku_tip",
                             title = "粗体 / 行高 / 密度",
                             subtitle = "当前 newBV 弹幕状态暂未提供这些字段",
-                            value = "暂未启用",
-                        ),
-                    )
-                }
-            }
-
-            NavCategory.Subtitle -> {
-                val tracks = listOf(offSubtitle) + uiState.subtitleList
-                val currentTrack =
-                    tracks.firstOrNull { it.id.toLong() == uiState.subtitleId } ?: offSubtitle
-                val currentName =
-                    if (uiState.subtitleId == -1L) {
-                        "关闭"
-                    } else {
-                        currentTrack.langDoc.ifBlank { currentTrack.lang }.ifBlank { "关闭" }
-                    }
-
-                buildList {
-                    add(
-                        SettingSpec(
-                            key = "subtitle_track",
-                            title = "字幕轨道",
-                            value = currentName,
-                            showArrow = true,
-                            onClick = { subPage = SubPage.SubtitleTrack },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "subtitle_size",
-                            title = "样式 / 字号",
-                            value = "${uiState.subtitleState.fontSize}",
-                            showArrow = true,
-                            onClick = { subPage = SubPage.SubtitleSize },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "subtitle_opacity",
-                            title = "背景不透明度",
-                            value = "${(uiState.subtitleState.opacity * 100).toInt()}%",
-                            showArrow = true,
-                            onClick = { subPage = SubPage.SubtitleOpacity },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "subtitle_padding",
-                            title = "底部间距",
-                            value = "${uiState.subtitleState.bottomPadding}",
-                            showArrow = true,
-                            onClick = { subPage = SubPage.SubtitlePadding },
-                        ),
-                    )
-                    add(
-                        SettingSpec(
-                            key = "subtitle_tip",
-                            title = "时间偏移 / 本地字幕",
-                            subtitle = "当前 newBV 字幕模块暂未提供这些功能",
                             value = "暂未启用",
                         ),
                     )
