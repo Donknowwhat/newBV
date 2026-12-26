@@ -40,6 +40,14 @@ android {
                 keyAlias = signingProperties.getProperty("releaseKeyAlias")
                 keyPassword = signingProperties.getProperty("releaseKeyPassword")
             }
+        } else if (useEnvSigning) {
+            create("release") {
+                val keystorePath = System.getenv("KEYSTORE_PATH") ?: "release.jks"
+                storeFile = rootProject.file(keystorePath)
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            }
         }
     }
 
@@ -64,13 +72,13 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            if (signingPropertiesFile.exists()) {
+            if (signingPropertiesFile.exists() || useEnvSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
@@ -104,7 +112,6 @@ android {
 
     packaging {
         resources {
-            // Protobuf source files and desktop-only Jansi natives are not used at runtime on Android.
             excludes +=
                 listOf(
                     "**/*.proto",
@@ -120,7 +127,6 @@ ksp {
 }
 
 dependencies {
-    // === Project modules ===
     implementation(project(":bili-api"))
     implementation(project(":bili-subtitle"))
     implementation(project(":player"))
@@ -128,30 +134,24 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":data"))
 
-    // === AndroidX Core ===
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.activity.compose)
     implementation(libs.material)
 
-    // === Lifecycle ===
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
 
-    // === Navigation ===
     implementation(libs.androidx.navigation.compose)
 
-    // === DataStore ===
     implementation(libs.androidx.datastore)
     implementation(libs.androidx.datastore.preferences)
 
-    // === Room ===
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
 
-    // === Compose ===
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.runtime)
@@ -165,12 +165,10 @@ dependencies {
     debugImplementation(platform(libs.androidx.compose.bom))
     debugImplementation(libs.androidx.compose.ui.tooling)
 
-    // === Hilt ===
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(libs.hilt.navigation.compose)
 
-    // === Media3 ===
     implementation(libs.androidx.media3.common)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
@@ -178,11 +176,9 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer.dash)
     implementation(libs.androidx.media3.exoplayer.hls)
 
-    // === Image loading (Coil 3) ===
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
-    // === Networking ===
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)
@@ -193,17 +189,14 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okio)
 
-    // === Kotlin ===
     implementation(libs.kotlinx.coroutines)
     implementation(libs.kotlinx.serialization)
 
-    // === Other ===
     implementation(project(":danmaku-engine"))
     implementation(libs.androidsvg)
     implementation(libs.qrcode)
     debugImplementation(libs.leakcanary)
 
-    // === Testing ===
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
     testImplementation(libs.kotlin.test)
