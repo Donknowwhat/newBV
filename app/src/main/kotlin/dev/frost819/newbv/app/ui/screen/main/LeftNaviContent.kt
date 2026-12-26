@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.NavigationRail
@@ -51,21 +52,9 @@ import dev.frost819.newbv.data.datastore.LeftNaviItem
  * 左侧导航栏。
  *
  * 使用 Material3 [NavigationRail]，顶部为用户头像（或登录按钮），
- * 中间为 6 个导航项（含直播），底部为设置入口。
+ * 中间为导航项（含“刷刷”），底部为设置入口。
  *
- * D-Pad 右键触发 [onFocusToContent] 将焦点移至内容区；若内容区入口当前不可聚焦
- * （如直播页滚动后入口 item 被懒列表回收），则回退到焦点系统的默认右向搜索，
- * 避免焦点卡在导航栏无法返回内容区（issue #287）。
- *
- * @param isLogin 是否已登录。
- * @param avatar 头像 URL。
- * @param selectedItem 当前选中的导航项。
- * @param onLeftNaviItemChanged 导航项切换回调。
- * @param onOpenSettings 打开设置回调。
- * @param onShowUserPanel 显示用户面板回调。
- * @param onFocusToContent 聚焦内容区回调，返回是否成功。
- * @param onLogin 登录回调。
- * @param focusSaver 焦点恢复器（由 MainScreen 共享传入）。
+ * @param onOpenBrush 打开“刷刷”回调。
  */
 @Composable
 fun LeftNaviContent(
@@ -78,6 +67,7 @@ fun LeftNaviContent(
     onShowUserPanel: () -> Unit,
     onFocusToContent: () -> Boolean,
     onLogin: () -> Unit,
+    onOpenBrush: () -> Unit = {},
     focusSaver: FocusSaver,
 ) {
     val focusManager = LocalFocusManager.current
@@ -87,8 +77,6 @@ fun LeftNaviContent(
                 .fillMaxHeight()
                 .onPreviewKeyEvent { keyEvent ->
                     if (keyEvent.isDpadRight() && keyEvent.isKeyDown()) {
-                        // 入口成功聚焦则消费事件；否则（入口被回收）回退到默认右向搜索，
-                        // 让焦点进入内容区最近的可聚焦元素。
                         if (onFocusToContent() || focusManager.moveFocus(FocusDirection.Right)) {
                             return@onPreviewKeyEvent true
                         }
@@ -173,6 +161,25 @@ fun LeftNaviContent(
                         )
                     },
                 )
+
+                // 在主页（Home）和 分区（UGC）中间插入“刷刷”入口
+                if (item == LeftNaviItem.Home) {
+                    var brushFocused by remember { mutableStateOf(false) }
+                    NavigationRailItem(
+                        modifier =
+                            Modifier
+                                .focusSaverItem(focusSaver, "brush")
+                                .onFocusChanged { brushFocused = it.hasFocus },
+                        onClick = onOpenBrush,
+                        selected = brushFocused,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = "刷刷",
+                            )
+                        },
+                    )
+                }
             }
         }
 
@@ -244,6 +251,7 @@ private fun LeftNaviContentPreview() {
             onShowUserPanel = {},
             onFocusToContent = { true },
             onLogin = {},
+            onOpenBrush = {},
             focusSaver =
                 dev.frost819.newbv.app.ui.component
                     .rememberFocusSaver(),
