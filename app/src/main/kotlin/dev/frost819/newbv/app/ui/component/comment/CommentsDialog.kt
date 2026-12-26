@@ -8,7 +8,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -252,7 +251,8 @@ private fun tryPostComment(
                         }
 
                     else -> null
-                } ?: continue
+                }
+            if (args == null) continue
 
             val result = runCatching { m.invoke(viewModel, *args) }.getOrNull()
             if (result != null || m.returnType == Void.TYPE) return true
@@ -337,7 +337,7 @@ fun CommentsDialog(
                     ),
             contentAlignment = Alignment.CenterEnd,
         ) {
-            val panelShape = RoundedCornerShape(26.dp)
+            val panelShape: Shape = RoundedCornerShape(26.dp)
 
             Surface(
                 modifier =
@@ -352,7 +352,7 @@ fun CommentsDialog(
                             alwaysBorder = true,
                         )
                         .focusRequester(focusRequester),
-                shape = panelShape,
+                shape = ClickableSurfaceDefaults.shape(shape = panelShape),
                 colors =
                     SurfaceDefaults.colors(
                         containerColor = PanelBg,
@@ -808,7 +808,10 @@ private fun MainCommentItem(
                                             .size(92.dp)
                                             .touchClickable(onClick = onOpenReplies),
                                     onClick = onOpenReplies,
-                                    shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
+                                    shape =
+                                        ClickableSurfaceDefaults.shape(
+                                            shape = RoundedCornerShape(12.dp),
+                                        ),
                                 ) {
                                     AsyncImage(
                                         model = url,
@@ -978,7 +981,10 @@ private fun ReplyRootCard(
                                                 onClick = { onImageClick(comment.pictures, index) },
                                             ),
                                     onClick = { onImageClick(comment.pictures, index) },
-                                    shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
+                                    shape =
+                                        ClickableSurfaceDefaults.shape(
+                                            shape = RoundedCornerShape(12.dp),
+                                        ),
                                 ) {
                                     AsyncImage(
                                         model = url,
