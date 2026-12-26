@@ -36,7 +36,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,6 +69,11 @@ private val ItemTextColor = Color(0xFFF0F5FA)
 private val ItemSubTextColor = Color(0xFFA5B2BF)
 private val ItemValueColor = Color(0xFFD6E1EB)
 private val ItemFocusColor = Color(0xFF1C6E99)
+private val NavFocusBg = Color(0xFF2A3B4D)
+
+private val PanelWidth = 480.dp
+private val PanelMaxHeight = 340.dp
+private val ContentMaxHeight = 316.dp
 
 private enum class NavCategory(val title: String) {
     Picture("画面"),
@@ -89,6 +93,30 @@ private data class SettingSpec(
     val selected: Boolean = false,
     val onClick: () -> Unit = {},
 )
+
+private fun VideoAspectRatio.toChineseLabel(): String {
+    val n = name.lowercase()
+    return when {
+        n.contains("default") || n.contains("auto") -> "默认"
+        n.contains("16") && n.contains("9") -> "16:9"
+        n.contains("4") && n.contains("3") -> "4:3"
+        n.contains("21") && n.contains("9") -> "21:9"
+        n.contains("fill") || n.contains("stretch") -> "拉伸填充"
+        n.contains("fit") || n.contains("crop") -> "裁剪适应"
+        n.contains("origin") || n.contains("original") -> "原始比例"
+        else -> "默认"
+    }
+}
+
+private fun VideoCodec.toChineseLabel(): String {
+    val n = name.lowercase()
+    return when {
+        n.contains("hevc") || n.contains("h265") || n.contains("h_265") -> "H.265/HEVC"
+        n.contains("avc") || n.contains("h264") || n.contains("h_264") -> "H.264/AVC"
+        n.contains("av1") -> "AV1"
+        else -> name
+    }
+}
 
 private fun <T> List<T>.nextAfter(current: T?): T? {
     if (isEmpty()) return null
@@ -194,9 +222,6 @@ private fun MenuControllerContent(
     var debugEnabled by remember { mutableStateOf(false) }
 
     val navFocusRequester = remember { FocusRequester() }
-    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-    val maxPanelHeight = minOf(340.dp, screenHeight * 0.62f)
-    val maxContentHeight = maxPanelHeight - 20.dp
 
     LaunchedEffect(Unit) {
         delay(100)
@@ -210,8 +235,8 @@ private fun MenuControllerContent(
                 val currentQualityId = uiState.mediaProfileState.qualityId
                 val qualityText =
                     uiState.availableQuality[currentQualityId] ?: currentQualityId.toString()
-                val codecText = uiState.mediaProfileState.videoCodec.toString()
-                val aspectText = uiState.aspectRatio.toString()
+                val codecText = uiState.mediaProfileState.videoCodec.toChineseLabel()
+                val aspectText = uiState.aspectRatio.toChineseLabel()
 
                 buildList {
                     add(
@@ -600,8 +625,8 @@ private fun MenuControllerContent(
         modifier =
             Modifier
                 .padding(end = 26.dp, top = 16.dp, bottom = 16.dp)
-                .width(480.dp)
-                .heightIn(max = maxPanelHeight),
+                .width(PanelWidth)
+                .heightIn(max = PanelMaxHeight),
         shape = RoundedCornerShape(22.dp),
         colors =
             SurfaceDefaults.colors(
@@ -621,7 +646,7 @@ private fun MenuControllerContent(
                     modifier =
                         Modifier
                             .width(108.dp)
-                            .heightIn(max = maxContentHeight)
+                            .heightIn(max = ContentMaxHeight)
                             .verticalScroll(rememberScrollState())
                             .onPreviewKeyEvent { event ->
                                 if (event.type == KeyEventType.KeyUp) {
@@ -673,6 +698,10 @@ private fun MenuControllerContent(
                                         if (selected) NavSelectedColor else Color.Transparent,
                                     contentColor =
                                         if (selected) NavSelectedTextColor else NavTextColor,
+                                    focusedContainerColor =
+                                        if (selected) NavSelectedColor else NavFocusBg,
+                                    focusedContentColor =
+                                        if (selected) NavSelectedTextColor else ItemTextColor,
                                 ),
                         ) {
                             Box(
@@ -694,7 +723,7 @@ private fun MenuControllerContent(
                     modifier =
                         Modifier
                             .weight(1f)
-                            .heightIn(max = maxContentHeight)
+                            .heightIn(max = ContentMaxHeight)
                             .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -736,6 +765,8 @@ private fun SettingRow(
                         else -> Color.Transparent
                     },
                 contentColor = ItemTextColor,
+                focusedContainerColor = ItemFocusColor,
+                focusedContentColor = ItemTextColor,
             ),
     ) {
         Row(
