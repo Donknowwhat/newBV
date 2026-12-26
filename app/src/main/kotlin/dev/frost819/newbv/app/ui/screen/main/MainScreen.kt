@@ -47,7 +47,7 @@ import dev.frost819.newbv.data.datastore.Prefs
  *
  * 左侧 [NavigationDrawer]（永久展开）+ 右侧内容区（[AnimatedContent] 切换）。
  *
- * 左侧栏：用户头像（点击显示 [UserPanel]）+ 6 导航项 + 设置。
+ * 左侧栏：用户头像（点击显示 [UserPanel]）+ 导航项（含刷刷）+ 设置。
  * 内容区：Home / Search / Personal / UGC / PGC / Live（后 5 项为占位）。
  *
  * 双击返回退出：首次返回显示 Toast，3 秒内再次返回退出 App。
@@ -120,6 +120,11 @@ fun MainScreen(
                 },
                 onLogin = {
                     navController.navigate(dev.frost819.newbv.app.ui.navigation.LoginRoute)
+                },
+                onOpenBrush = {
+                    navController.navigate(
+                        dev.frost819.newbv.app.ui.navigation.BrushVideoRoute,
+                    )
                 },
                 focusSaver = focusSaver,
             )
