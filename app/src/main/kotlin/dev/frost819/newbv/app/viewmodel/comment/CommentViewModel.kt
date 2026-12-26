@@ -487,9 +487,9 @@ class CommentViewModel
                         val json = runCatching { JSONObject(body) }.getOrNull()
                         val apiCode = json?.optInt("code", -1) ?: -1
                         val apiMessage =
-                            json?.optString("message", "").takeIf { it.isNotBlank() }
-                                ?: json?.optString("msg", "").takeIf { it.isNotBlank() }
-                                ?: body.take(120)
+    json?.optString("message")?.takeIf { it.isNotBlank() }
+        ?: json?.optString("msg")?.takeIf { it.isNotBlank() }
+        ?: body.take(120)
                         if (apiCode != 0) {
                             val friendly =
                                 when (apiCode) {
