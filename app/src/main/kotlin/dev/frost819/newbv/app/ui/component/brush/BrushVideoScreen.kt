@@ -26,7 +26,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -54,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
@@ -190,19 +190,14 @@ fun BrushVideoScreen(
     var currentIndex by remember { mutableIntStateOf(0) }
     var focusArea by remember { mutableStateOf(BrushFocusArea.Player) }
 
-    // 左侧面板默认隐藏，按左键显示
     var showLeftPanel by remember { mutableStateOf(false) }
-    // 右键进度条（只加）
     var showProgressBar by remember { mutableStateOf(false) }
-    var pendingSeekMs by remember { mutableLongStateOf(0L) }
     var currentPositionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
 
-    // 长按 OK 2倍速
     var isLongPress2x by remember { mutableStateOf(false) }
     var okHoldJob by remember { mutableStateOf<Job?>(null) }
 
-    // 菜单键弹出的播放器/互动面板
     var showMenuPanel by remember { mutableStateOf(false) }
     var selectedMenuTab by remember { mutableStateOf(BrushMenuTab.Interaction) }
     var rightIndex by remember { mutableIntStateOf(0) }
@@ -221,21 +216,21 @@ fun BrushVideoScreen(
 
     DisposableEffect(Unit) {
         val listener =
-            object : androidx.media3.common.Player.Listener {
+            object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == androidx.media3.common.Player.STATE_READY) {
+                    if (playbackState == Player.STATE_READY) {
                         durationMs = exoPlayer.duration.coerceAtLeast(0L)
                     }
                 }
             }
         exoPlayer.addListener(listener)
         onDispose {
+            okHoldJob?.cancel()
             exoPlayer.removeListener(listener)
             exoPlayer.release()
         }
     }
 
-    // 定时刷新播放进度
     LaunchedEffect(Unit) {
         while (true) {
             runCatching {
@@ -261,13 +256,20 @@ fun BrushVideoScreen(
 
     LaunchedEffect(currentIndex, videos.size) {
         val item = videos.getOrNull(currentIndex) ?: return@LaunchedEffect
-        pendingSeekMs = 0L
         val url = BrushVideoRepo.fetchPlayUrl(item.bvid, item.cid)
         if (!url.isNullOrBlank()) {
             exoPlayer.setMediaItem(MediaItem.fromUri(url))
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
             exoPlayer.playbackParameters = PlaybackParameters(if (isLongPress2x) 2f else 1f)
+        }
+    }
+
+    // 左侧栏动画出现后再请求焦点
+    LaunchedEffect(showLeftPanel) {
+        if (showLeftPanel) {
+            delay(60)
+            runCatching { leftPanelFocus.requestFocus() }
         }
     }
 
@@ -283,6 +285,15 @@ fun BrushVideoScreen(
         currentIndex = (currentIndex - 1 + videos.size) % videos.size
         showLeftPanel = false
         showProgressBar = false
+    }
+
+    fun seekForward10s() {
+        val target =
+            (currentPositionMs + 10_000L).coerceAtMost(
+                if (durationMs > 0L) durationMs else Long.MAX_VALUE,
+            )
+        currentPositionMs = target
+        runCatching { exoPlayer.seekTo(target) }
     }
 
     fun closeOverlays() {
@@ -303,6 +314,10 @@ fun BrushVideoScreen(
                     val isDown = event.type == KeyEventType.KeyDown
                     val isUp = event.type == KeyEventType.KeyUp
                     val isOk = event.key == Key.Enter || event.key == Key.DirectionCenter
+                    val keyCode = event.nativeKeyEvent.keyCode
+                    val isMenuKey =
+                        keyCode == android.view.KeyEvent.KEYCODE_MENU ||
+                            keyCode == android.view.KeyEvent.KEYCODE_TV_MENU
 
                     // 长按 OK 2倍速
                     if (isOk && !showMenuPanel && !showLeftPanel) {
@@ -324,7 +339,6 @@ fun BrushVideoScreen(
                                 isLongPress2x = false
                                 exoPlayer.playbackParameters = PlaybackParameters(1f)
                             } else {
-                                // 短按 OK：暂停/继续
                                 exoPlayer.playWhenReady = !exoPlayer.playWhenReady
                             }
                             return@onPreviewKeyEvent true
@@ -333,15 +347,8 @@ fun BrushVideoScreen(
 
                     if (!isDown) return@onPreviewKeyEvent false
 
-                    // 菜单面板打开时
                     if (showMenuPanel) {
-                        when (event.key) {
-                            Key.Back -> {
-                                closeOverlays()
-                                true
-                            }
-                            else -> false
-                        }
+                        return@onPreviewKeyEvent false
                     } else if (showLeftPanel) {
                         when (event.key) {
                             Key.DirectionRight, Key.Back -> {
@@ -353,59 +360,54 @@ fun BrushVideoScreen(
                             else -> false
                         }
                     } else if (showProgressBar) {
-                        when (event.key) {
-                            // 进度条只加：右键 +10s
-                            Key.DirectionRight, Key.DirectionCenter, Key.Enter -> {
-                                val target =
-                                    (currentPositionMs + 10_000L).coerceAtMost(
-                                        if (durationMs > 0L) durationMs else Long.MAX_VALUE,
-                                    )
-                                pendingSeekMs = target
-                                runCatching { exoPlayer.seekTo(target) }
+                        when {
+                            event.key == Key.DirectionRight ||
+                                event.key == Key.DirectionCenter ||
+                                event.key == Key.Enter -> {
+                                seekForward10s()
                                 true
                             }
-                            Key.Back, Key.DirectionLeft -> {
+                            event.key == Key.Back || event.key == Key.DirectionLeft -> {
                                 showProgressBar = false
                                 true
                             }
                             else -> false
                         }
                     } else {
-                        // 普通刷一刷状态
-                        when (event.key) {
-                            Key.DirectionDown -> {
+                        when {
+                            event.key == Key.DirectionDown -> {
                                 goNext()
                                 true
                             }
-                            Key.DirectionUp -> {
+                            event.key == Key.DirectionUp -> {
                                 goPrev()
                                 true
                             }
-                            Key.DirectionLeft -> {
-                                // 左侧栏默认隐藏，按左键出现
+                            event.key == Key.DirectionLeft -> {
                                 showLeftPanel = true
                                 showProgressBar = false
                                 focusArea = BrushFocusArea.LeftPanel
-                                runCatching { leftPanelFocus.requestFocus() }
                                 true
                             }
-                            Key.DirectionRight -> {
-                                // 右键调出进度条（只加）
+                            event.key == Key.DirectionRight -> {
                                 showProgressBar = true
                                 showLeftPanel = false
+                                seekForward10s()
                                 true
                             }
-                            Key.Menu -> {
-                                // 菜单键弹出互动/播放器设置面板
+                            isMenuKey -> {
                                 showMenuPanel = true
                                 showLeftPanel = false
                                 showProgressBar = false
                                 selectedMenuTab = BrushMenuTab.Interaction
                                 focusArea = BrushFocusArea.MenuPanel
-                                runCatching { menuTabFocus.requestFocus() }
+                                scope.launch {
+                                    delay(60)
+                                    runCatching { menuTabFocus.requestFocus() }
+                                }
                                 true
                             }
-                            Key.Back -> {
+                            event.key == Key.Back -> {
                                 onExit()
                                 true
                             }
@@ -415,7 +417,6 @@ fun BrushVideoScreen(
                 }
                 .focusable(),
     ) {
-        // 视频画面
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
@@ -426,7 +427,6 @@ fun BrushVideoScreen(
             },
         )
 
-        // 长按 2x 提示
         if (isLongPress2x) {
             Box(
                 modifier =
@@ -446,7 +446,6 @@ fun BrushVideoScreen(
             }
         }
 
-        // 右侧调出的进度条（只加）
         if (showProgressBar) {
             val total = if (durationMs > 0L) durationMs else 1L
             val progress = (currentPositionMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
@@ -463,9 +462,9 @@ fun BrushVideoScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "进度 +10s",
+                        text = "右键/确认 +10s",
                         color = Color(0xFF6FD8FF),
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.height(8.dp))
@@ -502,7 +501,6 @@ fun BrushVideoScreen(
             }
         }
 
-        // 左侧栏：默认隐藏，按左键出现
         AnimatedVisibility(
             visible = showLeftPanel,
             enter = expandHorizontally() + fadeIn(),
@@ -537,7 +535,6 @@ fun BrushVideoScreen(
             }
         }
 
-        // 底部标题/UP主
         val item = videos.getOrNull(currentIndex)
         if (item != null && !showMenuPanel) {
             Column(
@@ -564,7 +561,6 @@ fun BrushVideoScreen(
             }
         }
 
-        // 右侧普通互动图标栏
         if (!showMenuPanel) {
             Column(
                 modifier =
@@ -667,7 +663,6 @@ fun BrushVideoScreen(
             }
         }
 
-        // 菜单键弹出的面板（样式对齐截图：互动/评论/弹幕/画面/播放）
         if (showMenuPanel) {
             BrushInteractionMenuOverlay(
                 item = item,
@@ -731,11 +726,27 @@ private fun BrushInteractionMenuOverlay(
     onClose: () -> Unit,
     menuTabFocus: FocusRequester,
 ) {
+    val scope = rememberCoroutineScope()
+    val rightFirstFocus = remember { FocusRequester() }
+
+    LaunchedEffect(selectedTab) {
+        delay(40)
+        runCatching { rightFirstFocus.requestFocus() }
+    }
+
     Box(
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.55f)),
+                .background(Color.Black.copy(alpha = 0.55f))
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown && event.key == Key.Back) {
+                        onClose()
+                        true
+                    } else {
+                        false
+                    }
+                },
         contentAlignment = Alignment.CenterEnd,
     ) {
         Row(
@@ -748,7 +759,6 @@ private fun BrushInteractionMenuOverlay(
                     .background(Color(0xFF1D2A35))
                     .padding(18.dp),
         ) {
-            // 左侧导航：互动 / 评论 / 弹幕 / 画面 / 播放
             Column(
                 modifier =
                     Modifier
@@ -786,21 +796,40 @@ private fun BrushInteractionMenuOverlay(
                                 )
                                 .onFocusChanged { focused = it.isFocused }
                                 .onPreviewKeyEvent { event ->
-                                    when {
-                                        event.type == KeyEventType.KeyDown &&
-                                            (event.key == Key.Enter || event.key == Key.DirectionCenter) -> {
-                                            onSelectTab(tab)
-                                            true
+                                    if (event.type == KeyEventType.KeyDown) {
+                                        when (event.key) {
+                                            Key.Enter, Key.DirectionCenter -> {
+                                                onSelectTab(tab)
+                                                true
+                                            }
+                                            Key.DirectionRight -> {
+                                                onSelectTab(tab)
+                                                scope.launch {
+                                                    delay(30)
+                                                    runCatching { rightFirstFocus.requestFocus() }
+                                                }
+                                                true
+                                            }
+                                            Key.Back -> {
+                                                onClose()
+                                                true
+                                            }
+                                            else -> false
                                         }
-                                        event.type == KeyEventType.KeyDown && event.key == Key.Back -> {
-                                            onClose()
-                                            true
-                                        }
-                                        else -> false
+                                    } else {
+                                        false
                                     }
                                 }
                                 .focusable()
-                                .touchClickable(onClick = { onSelectTab(tab) })
+                                .touchClickable(
+                                    onClick = {
+                                        onSelectTab(tab)
+                                        scope.launch {
+                                            delay(30)
+                                            runCatching { rightFirstFocus.requestFocus() }
+                                        }
+                                    },
+                                )
                                 .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -821,7 +850,6 @@ private fun BrushInteractionMenuOverlay(
 
             Spacer(Modifier.width(18.dp))
 
-            // 右侧内容区
             Column(
                 modifier =
                     Modifier
@@ -832,7 +860,7 @@ private fun BrushInteractionMenuOverlay(
             ) {
                 when (selectedTab) {
                     BrushMenuTab.Interaction -> {
-                        BrushMenuActionRow("点赞", item?.likeCount ?: "0")
+                        BrushMenuActionRow("点赞", item?.likeCount ?: "0", firstFocus = rightFirstFocus)
                         BrushMenuActionRow("投币", item?.coinCount ?: "0")
                         BrushMenuActionRow("收藏", item?.favCount ?: "0")
                         BrushMenuActionRow("关注 UP 主", item?.upName ?: "")
@@ -841,21 +869,21 @@ private fun BrushInteractionMenuOverlay(
                         BrushMenuActionRow("UP 主主页", "")
                     }
                     BrushMenuTab.Comment -> {
-                        BrushMenuActionRow("评论数", item?.replyCount ?: "0")
+                        BrushMenuActionRow("评论数", item?.replyCount ?: "0", firstFocus = rightFirstFocus)
                         BrushMenuActionRow("打开评论区", "查看")
                     }
                     BrushMenuTab.Danmaku -> {
-                        BrushMenuActionRow("显示弹幕", "开启")
+                        BrushMenuActionRow("显示弹幕", "开启", firstFocus = rightFirstFocus)
                         BrushMenuActionRow("弹幕字号", "100%")
                         BrushMenuActionRow("不透明度", "100%")
                     }
                     BrushMenuTab.Picture -> {
-                        BrushMenuActionRow("画质", "自动")
+                        BrushMenuActionRow("画质", "自动", firstFocus = rightFirstFocus)
                         BrushMenuActionRow("屏幕比例", "默认")
                         BrushMenuActionRow("编码", "AVC/H.264")
                     }
                     BrushMenuTab.Play -> {
-                        BrushMenuActionRow("倍速", "1.0x（长按OK可2x）")
+                        BrushMenuActionRow("倍速", "1.0x（长按OK可2x）", firstFocus = rightFirstFocus)
                         BrushMenuActionRow("播放模式", "单集循环")
                         BrushMenuActionRow("下一个视频", "按 ↓")
                     }
@@ -869,6 +897,7 @@ private fun BrushInteractionMenuOverlay(
 private fun BrushMenuActionRow(
     title: String,
     value: String,
+    firstFocus: FocusRequester? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
@@ -877,6 +906,7 @@ private fun BrushMenuActionRow(
             Modifier
                 .fillMaxWidth()
                 .height(50.dp)
+                .then(if (firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier)
                 .clip(shape)
                 .background(if (focused) Color.White else Color.Transparent)
                 .border(
@@ -919,9 +949,6 @@ private fun formatMs(ms: Long): String {
     return "%02d:%02d".format(m, s)
 }
 
-/**
- * 左侧栏“主页”和“分类”中间用的“刷刷”入口卡片。
- */
 @Composable
 fun BrushEntryItem(
     onClick: () -> Unit,
