@@ -3,6 +3,8 @@ package dev.frost819.newbv.app.skip
 import android.content.Context
 import android.os.SystemClock
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -16,7 +18,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1125,64 +1129,64 @@ fun SkipAssistantSettingContent() {
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = "空降助手",
             style = MaterialTheme.typography.titleLarge,
-            color = Color(0xFFF0F5FA),
+            color = Color(0xFF1F1F1F),
             fontWeight = FontWeight.Bold,
         )
         Text(
             text = "基于 SponsorBlock 数据库自动跳过视频中的广告、赞助、片头片尾等片段",
             style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFFA5B2BF),
+            color = Color(0xFF757575),
+            modifier = Modifier.padding(bottom = 8.dp),
         )
 
-        SkipSettingRow(
+        SkipToggleSettingRow(
             title = "启用空降助手",
             subtitle = if (enabled) "已开启，播放时自动查询并跳过片段" else "已关闭",
-            value = if (enabled) "开启" else "关闭",
-            onClick = {
-                enabled = !enabled
-                SkipAssistantPrefs.setEnabled(context, enabled)
+            checked = enabled,
+            onCheckedChange = {
+                enabled = it
+                SkipAssistantPrefs.setEnabled(context, it)
             },
         )
 
-        SkipSettingRow(
+        SkipToggleSettingRow(
             title = "跳过方式",
             subtitle = if (promptMode) "命中片段时显示跳过按钮，按确认跳过" else "命中片段直接自动跳过",
-            value = if (promptMode) "提示确认" else "自动跳过",
-            onClick = {
-                promptMode = !promptMode
-                SkipAssistantPrefs.setPromptMode(context, promptMode)
+            checked = promptMode,
+            onCheckedChange = {
+                promptMode = it
+                SkipAssistantPrefs.setPromptMode(context, it)
             },
         )
 
-        SkipSettingRow(
+        SkipActionSettingRow(
             title = "自定义服务器",
             subtitle = serverDisplay,
-            value = "编辑",
+            actionText = "修改",
             onClick = { showServerDialog = true },
         )
 
         Text(
             text = "跳过分类",
             style = MaterialTheme.typography.titleMedium,
-            color = Color(0xFFF0F5FA),
+            color = Color(0xFF1F1F1F),
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(top = 6.dp),
+            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
         )
 
         SkipAssistantPrefs.allCategories.forEach { (key, label) ->
             val isOn = key in categories
-            SkipSettingRow(
+            SkipToggleSettingRow(
                 title = label,
                 subtitle = "分类代码：$key",
-                value = if (isOn) "开启" else "关闭",
-                onClick = {
-                    val next = !isOn
+                checked = isOn,
+                onCheckedChange = { next ->
                     SkipAssistantPrefs.setCategoryEnabled(context, key, next)
                     categories = SkipAssistantPrefs.enabledCategories(context)
                 },
@@ -1192,7 +1196,7 @@ fun SkipAssistantSettingContent() {
         Text(
             text = "说明：查询按 BVID 哈希匿名请求，不上传任何 B 站账号信息；网络失败不影响正常播放。",
             style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFFA5B2BF),
+            color = Color(0xFF888888),
             modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
         )
     }
@@ -1210,30 +1214,93 @@ fun SkipAssistantSettingContent() {
 }
 
 @Composable
-private fun SkipSettingRow(
+private fun SkipToggleSettingRow(
     title: String,
     subtitle: String,
-    value: String,
-    onClick: () -> Unit,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(12.dp)
+    val bgColor by animateColorAsState(
+        targetValue = if (focused) Color(0xFFF1EFF7) else Color.Transparent,
+        label = "toggleRowBg",
+    )
 
     Box(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .shadow(
-                    elevation = if (focused) 12.dp else 0.dp,
-                    shape = shape,
-                    ambientColor = Color(0xFF6FD8FF),
-                    spotColor = Color(0xFF6FD8FF),
-                )
                 .clip(shape)
-                .background(if (focused) Color.White else Color(0xFF22252A))
+                .background(bgColor)
                 .border(
-                    width = if (focused) 2.dp else 0.dp,
-                    color = if (focused) Color(0xFF6FD8FF) else Color.Transparent,
+                    width = if (focused) 1.5.dp else 0.dp,
+                    color = if (focused) Color(0xFF635B80) else Color.Transparent,
+                    shape = shape,
+                )
+                .onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown &&
+                        (event.key == Key.Enter || event.key == Key.DirectionCenter)
+                    ) {
+                        onCheckedChange(!checked)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .focusable()
+                .touchClickable(onClick = { onCheckedChange(!checked) })
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = Color(0xFF1F1F1F),
+                    fontSize = 16.sp,
+                    fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = subtitle,
+                    color = Color(0xFF6E6E6E),
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+            Spacer(Modifier.width(16.dp))
+            SkipToggleSwitch(checked = checked)
+        }
+    }
+}
+
+@Composable
+private fun SkipActionSettingRow(
+    title: String,
+    subtitle: String,
+    actionText: String,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    val bgColor by animateColorAsState(
+        targetValue = if (focused) Color(0xFFF1EFF7) else Color.Transparent,
+        label = "actionRowBg",
+    )
+
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(bgColor)
+                .border(
+                    width = if (focused) 1.5.dp else 0.dp,
+                    color = if (focused) Color(0xFF635B80) else Color.Transparent,
                     shape = shape,
                 )
                 .onFocusChanged { focused = it.isFocused }
@@ -1249,7 +1316,7 @@ private fun SkipSettingRow(
                 }
                 .focusable()
                 .touchClickable(onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1258,24 +1325,59 @@ private fun SkipSettingRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = if (focused) Color(0xFF15222C) else Color(0xFFF0F5FA),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF1F1F1F),
+                    fontSize = 16.sp,
+                    fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = subtitle,
-                    color = if (focused) Color(0xFF3A4A57) else Color(0xFFA5B2BF),
-                    fontSize = 11.sp,
+                    color = Color(0xFF6E6E6E),
+                    fontSize = 12.sp,
                 )
             }
             Spacer(Modifier.width(12.dp))
             Text(
-                text = value,
-                color = if (focused) Color(0xFF15222C) else Color(0xFFD6E1EB),
-                fontSize = 13.sp,
+                text = actionText,
+                color = Color(0xFF635B80),
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
             )
         }
+    }
+}
+
+@Composable
+private fun SkipToggleSwitch(
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 26.dp else 3.dp,
+        label = "skipSwitchThumb",
+    )
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) Color(0xFF635B80) else Color.White,
+        label = "skipSwitchTrack",
+    )
+
+    Box(
+        modifier =
+            modifier
+                .width(52.dp)
+                .height(28.dp)
+                .clip(RoundedCornerShape(50))
+                .background(trackColor)
+                .border(2.dp, Color(0xFF635B80), RoundedCornerShape(50)),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .offset(x = thumbOffset)
+                    .size(18.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (checked) Color.White else Color(0xFF5F5C68)),
+        )
     }
 }
