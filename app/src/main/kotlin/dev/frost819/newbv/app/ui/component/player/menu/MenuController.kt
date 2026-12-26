@@ -42,6 +42,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,6 +50,9 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.frost819.newbv.app.entity.player.VideoAspectRatio
+import dev.frost819.newbv.app.skip.SkipAssistantPrefs
+import dev.frost819.newbv.app.skip.SkipServerEditDialog
+import dev.frost819.newbv.app.skip.SubmitSkipSegmentDialog
 import dev.frost819.newbv.app.ui.state.player.PlayerUiState
 import dev.frost819.newbv.app.viewmodel.player.LocalMenuFocusStateData
 import dev.frost819.newbv.app.viewmodel.player.MenuFocusState
@@ -189,6 +193,8 @@ fun MenuController(
     onSubtitleSizeChange: (Int) -> Unit,
     onSubtitleBackgroundOpacityChange: (Float) -> Unit,
     onSubtitleBottomPadding: (Int) -> Unit,
+    currentTimeMs: Long = 0L,
+    totalDurationMs: Long = 0L,
 ) {
     Box(
         modifier = modifier.fillMaxSize(),
@@ -225,6 +231,8 @@ fun MenuController(
                 onDanmakuBlockRepeatEnabledChange = onDanmakuBlockRepeatEnabledChange,
                 onDanmakuBlockByUserFilterEnabledChange = onDanmakuBlockByUserFilterEnabledChange,
                 onDanmakuAiCloudLevelChange = onDanmakuAiCloudLevelChange,
+                currentTimeMs = currentTimeMs,
+                totalDurationMs = totalDurationMs,
             )
         }
     }
@@ -258,12 +266,21 @@ private fun MenuControllerContent(
     onDanmakuBlockRepeatEnabledChange: (Boolean) -> Unit,
     onDanmakuBlockByUserFilterEnabledChange: (Boolean) -> Unit,
     onDanmakuAiCloudLevelChange: (Int) -> Unit,
+    currentTimeMs: Long,
+    totalDurationMs: Long,
 ) {
+    val context = LocalContext.current
     var selectedCategory by remember { mutableStateOf(NavCategory.Picture) }
     var focusState by remember { mutableStateOf(MenuFocusState.Menu) }
     var focusedKey by remember { mutableStateOf<String?>(null) }
     var subPage by remember { mutableStateOf<SubPage?>(null) }
     var openedAt by remember { mutableStateOf(0L) }
+
+    var skipEnabled by remember { mutableStateOf(SkipAssistantPrefs.isEnabled(context)) }
+    var skipPrompt by remember { mutableStateOf(SkipAssistantPrefs.isPromptMode(context)) }
+    var serverDisplay by remember { mutableStateOf(SkipAssistantPrefs.serverUrl(context)) }
+    var showServerDialog by remember { mutableStateOf(false) }
+    var showSubmitDialog by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val navFocusRequester = remember { FocusRequester() }
@@ -277,6 +294,9 @@ private fun MenuControllerContent(
             subPage = null
             focusedKey = "quality"
             focusState = MenuFocusState.Menu
+            skipEnabled = SkipAssistantPrefs.isEnabled(context)
+            skipPrompt = SkipAssistantPrefs.isPromptMode(context)
+            serverDisplay = SkipAssistantPrefs.serverUrl(context)
             delay(120)
             runCatching { rightFirstFocusRequester.requestFocus() }
         }
@@ -712,6 +732,50 @@ private fun MenuControllerContent(
                 buildList {
                     add(
                         SettingSpec(
+                            key = "skip_assistant",
+                            title = "空降助手",
+                            subtitle = "自动跳过广告/赞助/片头片尾",
+                            value = if (skipEnabled) "开启" else "关闭",
+                            onClick = {
+                                skipEnabled = !skipEnabled
+                                SkipAssistantPrefs.setEnabled(context, skipEnabled)
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "skip_assistant_mode",
+                            title = "跳过方式",
+                            subtitle = "自动跳过或提示确认",
+                            value = if (skipPrompt) "提示确认" else "自动跳过",
+                            onClick = {
+                                skipPrompt = !skipPrompt
+                                SkipAssistantPrefs.setPromptMode(context, skipPrompt)
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "submit_skip_segment",
+                            title = "提交空降片段",
+                            subtitle = "标注并上传当前视频的空降时间段",
+                            value = "打开",
+                            showArrow = true,
+                            onClick = { showSubmitDialog = true },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "skip_assistant_server",
+                            title = "自定义服务器",
+                            subtitle = serverDisplay,
+                            value = "编辑",
+                            showArrow = true,
+                            onClick = { showServerDialog = true },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
                             key = "play_mode",
                             title = "播放模式",
                             value = if (isLooping) "单集循环" else "顺序播放",
@@ -956,6 +1020,26 @@ private fun MenuControllerContent(
                     }
                 }
             }
+        }
+
+        if (showServerDialog) {
+            SkipServerEditDialog(
+                current = serverDisplay,
+                onDismiss = { showServerDialog = false },
+                onSave = { value ->
+                    serverDisplay = SkipAssistantPrefs.setServerUrl(context, value)
+                    showServerDialog = false
+                },
+            )
+        }
+
+        if (showSubmitDialog) {
+            SubmitSkipSegmentDialog(
+                uiState = uiState,
+                currentTime = currentTimeMs,
+                totalDuration = totalDurationMs,
+                onDismiss = { showSubmitDialog = false },
+            )
         }
     }
 }
