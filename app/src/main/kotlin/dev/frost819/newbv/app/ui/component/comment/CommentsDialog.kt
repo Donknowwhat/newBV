@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +46,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -268,17 +270,8 @@ fun CommentsDialog(
             }
         }
 
-        val focusRequester = remember { FocusRequester() }
         val configuration = LocalConfiguration.current
-        // BT 风格：右侧窄竖面板，不再占 60% 宽
         val panelWidth = minOf((configuration.screenWidthDp * 0.38f).dp, 380.dp)
-
-        LaunchedEffect(replyTarget, imageViewer, showComposer) {
-            if (replyTarget == null && imageViewer == null && !showComposer) {
-                delay(50)
-                runCatching { focusRequester.requestFocus() }
-            }
-        }
 
         LaunchedEffect(replyTarget?.rpid) {
             val root = replyTarget ?: return@LaunchedEffect
@@ -311,8 +304,7 @@ fun CommentsDialog(
                         .width(panelWidth)
                         .fillMaxHeight(0.96f)
                         .clip(panelShape)
-                        .background(PanelBg)
-                        .focusRequester(focusRequester),
+                        .background(PanelBg),
             ) {
                 if (replyTarget != null) {
                     ReplyDetailView(
@@ -330,6 +322,7 @@ fun CommentsDialog(
                             composerText = ""
                             showComposer = true
                         },
+                        active = !showComposer && imageViewer == null,
                     )
                 } else {
                     MainCommentsView(
@@ -344,6 +337,7 @@ fun CommentsDialog(
                             composerText = ""
                             showComposer = true
                         },
+                        active = !showComposer && imageViewer == null,
                     )
                 }
             }
@@ -399,12 +393,27 @@ private fun MainCommentsView(
     viewModel: CommentViewModel,
     onCommentClick: (Comment) -> Unit,
     onWriteComment: () -> Unit,
+    active: Boolean,
 ) {
     val hotListState = rememberLazyListState()
     val latestListState = rememberLazyListState()
     val listState = if (state.sort == CommentSort.Hot) hotListState else latestListState
     val rows = remember(state.commentList) { buildCommentRows(state.commentList) }
     val expandedCommentIds = remember { mutableStateMapOf<Long, Boolean>() }
+    val firstFocus = remember { FocusRequester() }
+    val editFocus = remember { FocusRequester() }
+
+    LaunchedEffect(active, state.loading, state.comments.isNotEmpty()) {
+        if (!active || state.loading) return@LaunchedEffect
+        delay(120)
+        runCatching {
+            if (state.comments.isNotEmpty()) {
+                firstFocus.requestFocus()
+            } else {
+                editFocus.requestFocus()
+            }
+        }
+    }
 
     LaunchedEffect(listState, state.hasMore, state.loadingMore, state.loadMoreError, rows.size) {
         snapshotFlow {
@@ -455,6 +464,7 @@ private fun MainCommentsView(
                 onClick = { viewModel.refresh() },
             )
             IconButtonSurface(
+                modifier = Modifier.focusRequester(editFocus),
                 icon = Icons.Outlined.Edit,
                 description = "发评论",
                 onClick = onWriteComment,
@@ -492,12 +502,18 @@ private fun MainCommentsView(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(rows, key = { it.key }) { row ->
+                    itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
                         when (row) {
                             is CommentRow.MainComment -> {
                                 val comment = row.comment
                                 val previewReplies = state.commentList.replyPreview(comment.rpid)
                                 MainCommentItem(
+                                    modifier =
+                                        if (index == 0) {
+                                            Modifier.focusRequester(firstFocus)
+                                        } else {
+                                            Modifier
+                                        },
                                     comment = comment,
                                     previewReplies = previewReplies,
                                     isLiking = comment.rpid in state.likingIds,
@@ -577,10 +593,19 @@ private fun ReplyDetailView(
     onBack: () -> Unit,
     onImageClick: (List<String>, Int) -> Unit,
     onWriteReply: (Comment) -> Unit,
+    active: Boolean,
 ) {
     val replyList = state.commentList.replyList(root.rpid)
     val expandedIds = remember { mutableStateMapOf<Long, Boolean>() }
     val listState = rememberLazyListState()
+    val rootFocus = remember { FocusRequester() }
+
+    LaunchedEffect(active, root.rpid) {
+        if (active) {
+            delay(100)
+            runCatching { rootFocus.requestFocus() }
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 14.dp)) {
         Row(
@@ -620,6 +645,7 @@ private fun ReplyDetailView(
         Spacer(Modifier.height(10.dp))
 
         ReplyRootCard(
+            modifier = Modifier.focusRequester(rootFocus),
             comment = root,
             isLiking = root.rpid in state.likingIds,
             onToggleLike = { viewModel.toggleLike(root.rpid) },
@@ -684,6 +710,7 @@ private fun MainCommentItem(
     onToggleTextExpand: () -> Unit,
     onOpenReplies: () -> Unit,
     onToggleLike: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
     var isTextOverflowing by remember(comment.rpid) { mutableStateOf(false) }
@@ -692,16 +719,33 @@ private fun MainCommentItem(
 
     Box(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .clip(cardShape)
-                .background(CardBg)
+                .background(if (focused) FocusBlueCard else CardBg)
                 .border(
-                    width = 1.dp,
-                    color = if (focused) AccentCyan.copy(alpha = 0.55f) else Color.Transparent,
+                    width = if (focused) 2.dp else 1.dp,
+                    color = if (focused) AccentCyan else Color.Transparent,
                     shape = cardShape,
                 )
+                .shadow(
+                    elevation = if (focused) 10.dp else 0.dp,
+                    shape = cardShape,
+                    ambientColor = AccentCyan,
+                    spotColor = AccentCyan,
+                )
                 .onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown &&
+                        (event.key == Key.Enter || event.key == Key.DirectionCenter)
+                    ) {
+                        onOpenReplies()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .focusable()
                 .touchClickable(onClick = onOpenReplies)
                 .padding(12.dp),
     ) {
@@ -849,29 +893,30 @@ private fun ReplyRootCard(
     isLiking: Boolean,
     onToggleLike: () -> Unit,
     onImageClick: (List<String>, Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val cardShape: Shape = RoundedCornerShape(12.dp)
-    val focusRequester = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
-
-    LaunchedEffect(comment.rpid) {
-        delay(60)
-        runCatching { focusRequester.requestFocus() }
-    }
 
     Box(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
-                .focusRequester(focusRequester)
                 .onFocusChanged { focused = it.isFocused }
                 .clip(cardShape)
-                .background(CardBg)
+                .background(if (focused) FocusBlueCard else CardBg)
                 .border(
-                    width = 1.dp,
-                    color = if (focused) AccentCyan.copy(alpha = 0.55f) else Color.Transparent,
+                    width = if (focused) 2.dp else 1.dp,
+                    color = if (focused) AccentCyan else Color.Transparent,
                     shape = cardShape,
                 )
+                .shadow(
+                    elevation = if (focused) 10.dp else 0.dp,
+                    shape = cardShape,
+                    ambientColor = AccentCyan,
+                    spotColor = AccentCyan,
+                )
+                .focusable()
                 .padding(12.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -985,12 +1030,21 @@ private fun ReplyDetailItem(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .clip(shape)
+                .background(if (focused) FocusBlueCard else Color.Transparent)
                 .border(
-                    width = 1.dp,
-                    color = if (focused) AccentCyan.copy(alpha = 0.5f) else Color.Transparent,
+                    width = if (focused) 2.dp else 1.dp,
+                    color = if (focused) AccentCyan else Color.Transparent,
                     shape = shape,
                 )
-                .onFocusChanged { focused = it.isFocused },
+                .shadow(
+                    elevation = if (focused) 8.dp else 0.dp,
+                    shape = shape,
+                    ambientColor = AccentCyan,
+                    spotColor = AccentCyan,
+                )
+                .onFocusChanged { focused = it.isFocused }
+                .focusable(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
@@ -1213,6 +1267,8 @@ private fun ComposerOverlay(
     onSend: () -> Unit,
 ) {
     val editFocusRequester = remember { FocusRequester() }
+    val emoteBtnFocus = remember { FocusRequester() }
+    val sendBtnFocus = remember { FocusRequester() }
     val configuration = LocalConfiguration.current
     var showEmotes by remember { mutableStateOf(false) }
 
@@ -1268,6 +1324,16 @@ private fun ComposerOverlay(
                         modifier =
                             Modifier
                                 .fillMaxSize()
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type == KeyEventType.KeyDown &&
+                                        event.key == Key.DirectionDown
+                                    ) {
+                                        runCatching { emoteBtnFocus.requestFocus() }
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
                                 .focusRequester(editFocusRequester),
                     )
                 }
@@ -1297,23 +1363,43 @@ private fun ComposerOverlay(
                                 val emote = emotes[index]
                                 var focused by remember(emote.text) { mutableStateOf(false) }
                                 val shape: Shape = RoundedCornerShape(8.dp)
-                                val itemModifier =
-                                    Modifier
-                                        .size(42.dp)
-                                        .clip(shape)
-                                        .background(if (focused) FocusBlueCard else Color.Transparent)
-                                        .border(
-                                            width = 1.dp,
-                                            color = if (focused) AccentCyan else Color.Transparent,
-                                            shape = shape,
-                                        )
-                                        .onFocusChanged { focused = it.isFocused }
-                                        .touchClickable(
-                                            onClick = { onTextChange(text + emote.text) },
-                                        )
 
                                 Box(
-                                    modifier = itemModifier,
+                                    modifier =
+                                        Modifier
+                                            .size(42.dp)
+                                            .clip(shape)
+                                            .background(
+                                                if (focused) FocusBlueCard else Color.Transparent,
+                                            )
+                                            .border(
+                                                width = if (focused) 2.dp else 1.dp,
+                                                color =
+                                                    if (focused) AccentCyan else Color.Transparent,
+                                                shape = shape,
+                                            )
+                                            .shadow(
+                                                elevation = if (focused) 8.dp else 0.dp,
+                                                shape = shape,
+                                                ambientColor = AccentCyan,
+                                                spotColor = AccentCyan,
+                                            )
+                                            .onFocusChanged { focused = it.isFocused }
+                                            .onPreviewKeyEvent { event ->
+                                                if (event.type == KeyEventType.KeyDown &&
+                                                    (event.key == Key.Enter ||
+                                                        event.key == Key.DirectionCenter)
+                                                ) {
+                                                    onTextChange(text + emote.text)
+                                                    true
+                                                } else {
+                                                    false
+                                                }
+                                            }
+                                            .focusable()
+                                            .touchClickable(
+                                                onClick = { onTextChange(text + emote.text) },
+                                            ),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (emote.url.isNotBlank()) {
@@ -1346,6 +1432,7 @@ private fun ComposerOverlay(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     PillButton(
+                        modifier = Modifier.focusRequester(emoteBtnFocus),
                         text = if (showEmotes) "收起表情" else "表情",
                         primary = showEmotes,
                     ) { showEmotes = !showEmotes }
@@ -1353,7 +1440,11 @@ private fun ComposerOverlay(
                     Spacer(Modifier.weight(1f))
 
                     PillButton("取消") { onCancel() }
-                    PillButton("发送", primary = true) { onSend() }
+                    PillButton(
+                        modifier = Modifier.focusRequester(sendBtnFocus),
+                        text = "发送",
+                        primary = true,
+                    ) { onSend() }
                 }
             }
         }
@@ -1387,7 +1478,29 @@ private fun SortChip(
             Modifier
                 .clip(shape)
                 .background(containerColor)
+                .border(
+                    width = if (focused) 2.dp else 0.dp,
+                    color = if (focused) AccentCyan else Color.Transparent,
+                    shape = shape,
+                )
+                .shadow(
+                    elevation = if (focused) 8.dp else 0.dp,
+                    shape = shape,
+                    ambientColor = AccentCyan,
+                    spotColor = AccentCyan,
+                )
                 .onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown &&
+                        (event.key == Key.Enter || event.key == Key.DirectionCenter)
+                    ) {
+                        onClick()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .focusable()
                 .touchClickable(onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
@@ -1402,6 +1515,7 @@ private fun SortChip(
 
 @Composable
 private fun BackCircleButton(onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
     val shape: Shape = CircleShape
 
     Box(
@@ -1409,7 +1523,30 @@ private fun BackCircleButton(onClick: () -> Unit) {
             Modifier
                 .size(38.dp)
                 .clip(shape)
-                .background(Color(0xFFE6F5FF))
+                .background(if (focused) AccentCyan else Color(0xFFE6F5FF))
+                .border(
+                    width = if (focused) 2.dp else 0.dp,
+                    color = if (focused) Color.White else Color.Transparent,
+                    shape = shape,
+                )
+                .shadow(
+                    elevation = if (focused) 8.dp else 0.dp,
+                    shape = shape,
+                    ambientColor = AccentCyan,
+                    spotColor = AccentCyan,
+                )
+                .onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown &&
+                        (event.key == Key.Enter || event.key == Key.DirectionCenter)
+                    ) {
+                        onClick()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .focusable()
                 .touchClickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -1427,16 +1564,39 @@ private fun IconButtonSurface(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape: Shape = RoundedCornerShape(16.dp)
 
     Box(
         modifier =
-            Modifier
+            modifier
                 .clip(shape)
                 .background(if (focused) FocusTagBg else Color(0xFF2D3036))
+                .border(
+                    width = if (focused) 2.dp else 0.dp,
+                    color = if (focused) AccentCyan else Color.Transparent,
+                    shape = shape,
+                )
+                .shadow(
+                    elevation = if (focused) 8.dp else 0.dp,
+                    shape = shape,
+                    ambientColor = AccentCyan,
+                    spotColor = AccentCyan,
+                )
                 .onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown &&
+                        (event.key == Key.Enter || event.key == Key.DirectionCenter)
+                    ) {
+                        onClick()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .focusable()
                 .touchClickable(onClick = onClick)
                 .padding(7.dp),
     ) {
@@ -1464,7 +1624,29 @@ private fun SmallActionButton(
             Modifier
                 .clip(shape)
                 .background(if (focused) FocusBlueCard else Color.Transparent)
+                .border(
+                    width = if (focused) 1.dp else 0.dp,
+                    color = if (focused) AccentCyan else Color.Transparent,
+                    shape = shape,
+                )
+                .shadow(
+                    elevation = if (focused) 6.dp else 0.dp,
+                    shape = shape,
+                    ambientColor = AccentCyan,
+                    spotColor = AccentCyan,
+                )
                 .onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown &&
+                        (event.key == Key.Enter || event.key == Key.DirectionCenter)
+                    ) {
+                        if (enabled) onClick()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .focusable()
                 .then(if (enabled) Modifier.touchClickable(onClick = onClick) else Modifier)
                 .padding(horizontal = 5.dp, vertical = 3.dp),
     ) {
@@ -1493,6 +1675,7 @@ private fun SmallActionButton(
 private fun PillButton(
     text: String,
     primary: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -1514,10 +1697,32 @@ private fun PillButton(
 
     Box(
         modifier =
-            Modifier
+            modifier
                 .clip(shape)
                 .background(bg)
+                .border(
+                    width = if (focused) 2.dp else 0.dp,
+                    color = if (focused) AccentCyan else Color.Transparent,
+                    shape = shape,
+                )
+                .shadow(
+                    elevation = if (focused) 8.dp else 0.dp,
+                    shape = shape,
+                    ambientColor = AccentCyan,
+                    spotColor = AccentCyan,
+                )
                 .onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown &&
+                        (event.key == Key.Enter || event.key == Key.DirectionCenter)
+                    ) {
+                        onClick()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .focusable()
                 .touchClickable(onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 6.dp),
     ) {
