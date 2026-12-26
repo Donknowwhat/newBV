@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import dev.frost819.newbv.app.skip.SkipAssistantSettingContent
 import dev.frost819.newbv.app.ui.component.FocusSaver
 import dev.frost819.newbv.app.ui.component.focusSaverItem
 import dev.frost819.newbv.app.ui.component.rememberFocusSaver
@@ -45,16 +46,6 @@ import dev.frost819.newbv.app.ui.screen.settings.content.StorageSetting
 import dev.frost819.newbv.app.ui.screen.settings.content.UISetting
 import dev.frost819.newbv.core.focus.touchClickable
 
-/**
- * 设置页主屏幕。
- *
- * 左右分栏布局：左侧为设置导航列表，右侧为当前选中分类的设置内容。
- * D-Pad Left 从内容区返回导航列表。
- *
- * @param onNavigateToMediaCodec 跳转编解码信息页。
- * @param onNavigateToLogViewer 跳转日志查看页。
- * @param onBack 返回上一页。
- */
 @Composable
 fun SettingsScreen(
     modifier: Modifier = Modifier,
@@ -119,9 +110,6 @@ fun SettingsScreen(
     }
 }
 
-/**
- * 设置导航列表。
- */
 @Composable
 private fun SettingsNav(
     modifier: Modifier = Modifier,
@@ -173,11 +161,6 @@ private fun SettingsNav(
     }
 }
 
-/**
- * 设置内容区。
- *
- * D-Pad Left 返回导航列表。
- */
 @Composable
 private fun SettingContent(
     modifier: Modifier = Modifier,
@@ -196,6 +179,7 @@ private fun SettingContent(
         ) {
             when (currentMenu) {
                 SettingsMenuNavItem.AudioVideo -> AudioVideoSetting()
+                SettingsMenuNavItem.SkipAssistant -> SkipAssistantSettingContent()
                 SettingsMenuNavItem.UI -> UISetting()
                 SettingsMenuNavItem.Other ->
                     OtherSetting(
@@ -214,9 +198,6 @@ private fun SettingContent(
     }
 }
 
-/**
- * 设置内容区容器，拦截 D-Pad Left 返回导航。
- */
 @Composable
 private fun SettingsDetail(
     modifier: Modifier = Modifier,
@@ -240,9 +221,6 @@ private fun SettingsDetail(
     }
 }
 
-/**
- * 导航项按钮。
- */
 @Composable
 private fun SettingsMenuButton(
     modifier: Modifier = Modifier,
@@ -268,13 +246,11 @@ private fun SettingsMenuButton(
     )
 }
 
-/**
- * 设置导航分类。
- */
 enum class SettingsMenuNavItem(
     val displayName: String,
 ) {
     AudioVideo("播放设置"),
+    SkipAssistant("空降助手"),
     UI("界面设置"),
     Other("更多设置"),
     Storage("存储管理"),
