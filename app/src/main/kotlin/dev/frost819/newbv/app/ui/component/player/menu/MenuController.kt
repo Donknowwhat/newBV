@@ -3,8 +3,6 @@ package dev.frost819.newbv.app.ui.component.player.menu
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +14,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -83,6 +83,24 @@ private enum class NavCategory(val title: String) {
     Other("其他"),
 }
 
+private enum class SubPage(val title: String) {
+    Aspect("画面比例"),
+    Quality("分辨率"),
+    Codec("编码"),
+    Rotation("旋转"),
+    Audio("音轨"),
+    DanmakuArea("显示区域"),
+    DanmakuSize("字号"),
+    DanmakuOpacity("不透明度"),
+    DanmakuSpeed("弹幕速度"),
+    DanmakuAiLevel("AI 云屏蔽等级"),
+    SubtitleTrack("字幕轨道"),
+    SubtitleSize("字幕字号"),
+    SubtitleOpacity("字幕背景不透明度"),
+    SubtitlePadding("字幕底部间距"),
+    PlayMode("播放模式"),
+}
+
 private data class SettingSpec(
     val key: String,
     val title: String,
@@ -90,7 +108,16 @@ private data class SettingSpec(
     val value: String = "",
     val showArrow: Boolean = false,
     val selected: Boolean = false,
+    val onLeft: (() -> Unit)? = null,
+    val onRight: (() -> Unit)? = null,
     val onClick: () -> Unit = {},
+)
+
+private data class SubOption(
+    val key: String,
+    val label: String,
+    val selected: Boolean,
+    val onClick: () -> Unit,
 )
 
 private fun VideoAspectRatio.toChineseLabel(): String {
@@ -100,10 +127,10 @@ private fun VideoAspectRatio.toChineseLabel(): String {
         n.contains("16") && n.contains("9") -> "16:9"
         n.contains("4") && n.contains("3") -> "4:3"
         n.contains("21") && n.contains("9") -> "21:9"
-        n.contains("fill") || n.contains("stretch") -> "拉伸填充"
-        n.contains("fit") || n.contains("crop") -> "裁剪适应"
-        n.contains("origin") || n.contains("original") -> "原始比例"
-        else -> "默认"
+        n.contains("fill") || n.contains("stretch") -> "拉伸"
+        n.contains("fit") || n.contains("crop") -> "裁剪铺满"
+        n.contains("origin") || n.contains("original") -> "原始大小"
+        else -> name
     }
 }
 
@@ -115,17 +142,6 @@ private fun VideoCodec.toChineseLabel(): String {
         n.contains("av1") -> "AV1"
         else -> name
     }
-}
-
-private fun <T> List<T>.nextAfter(current: T?): T? {
-    if (isEmpty()) return null
-    val idx = indexOf(current)
-    return this[((idx + 1) % size + size) % size]
-}
-
-private fun nextFloat(current: Float, steps: List<Float>): Float {
-    val idx = steps.indexOfFirst { abs(it - current) < 0.03f }
-    return steps[((idx + 1) % steps.size + steps.size) % steps.size]
 }
 
 @Composable
@@ -240,18 +256,253 @@ private fun MenuControllerContent(
     var selectedCategory by remember { mutableStateOf(NavCategory.Picture) }
     var focusState by remember { mutableStateOf(MenuFocusState.MenuNav) }
     var focusedKey by remember { mutableStateOf<String?>(null) }
+    var subPage by remember { mutableStateOf<SubPage?>(null) }
 
     val navFocusRequester = remember { FocusRequester() }
+    val subFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
         delay(100)
         runCatching { navFocusRequester.requestFocus() }
     }
 
+    val offSubtitle =
+        Subtitle(
+            id = -1,
+            lang = "",
+            langDoc = "关闭",
+            url = "",
+            type = SubtitleType.CC,
+            aiType = SubtitleAiType.Normal,
+            aiStatus = SubtitleAiStatus.None,
+        )
+
+    fun optionsFor(page: SubPage): List<SubOption> =
+        when (page) {
+            SubPage.Aspect ->
+                VideoAspectRatio.entries.map { ratio ->
+                    SubOption(
+                        key = ratio.name,
+                        label = ratio.toChineseLabel(),
+                        selected = ratio == uiState.aspectRatio,
+                        onClick = {
+                            onAspectRatioChange(ratio)
+                            subPage = null
+                        },
+                    )
+                }
+
+            SubPage.Quality -> {
+                val current = uiState.mediaProfileState.qualityId
+                uiState.availableQuality.keys.map { id ->
+                    SubOption(
+                        key = id.toString(),
+                        label = uiState.availableQuality[id] ?: id.toString(),
+                        selected = id == current,
+                        onClick = {
+                            onResolutionChange(id)
+                            subPage = null
+                        },
+                    )
+                }
+            }
+
+            SubPage.Codec -> {
+                val current = uiState.mediaProfileState.videoCodec
+                uiState.availableVideoCodec.map { codec ->
+                    SubOption(
+                        key = codec.name,
+                        label = codec.toChineseLabel(),
+                        selected = codec == current,
+                        onClick = {
+                            onCodecChange(codec)
+                            subPage = null
+                        },
+                    )
+                }
+            }
+
+            SubPage.Rotation ->
+                listOf(0, 90, 180, 270).map { deg ->
+                    SubOption(
+                        key = deg.toString(),
+                        label = "${deg}°",
+                        selected = rotationDegrees == deg,
+                        onClick = {
+                            onRotationChange(deg)
+                            subPage = null
+                        },
+                    )
+                }
+
+            SubPage.Audio -> {
+                val current = uiState.mediaProfileState.audio
+                uiState.availableAudio.map { audio ->
+                    SubOption(
+                        key = audio.toString(),
+                        label = audio.toString(),
+                        selected = audio == current,
+                        onClick = {
+                            onAudioChange(audio)
+                            subPage = null
+                        },
+                    )
+                }
+            }
+
+            SubPage.DanmakuArea ->
+                listOf(0.25f, 0.5f, 0.75f, 1f).map { value ->
+                    SubOption(
+                        key = value.toString(),
+                        label = "${(value * 100).toInt()}%",
+                        selected = abs(uiState.danmakuState.area - value) < 0.03f,
+                        onClick = {
+                            onDanmakuAreaChange(value)
+                            subPage = null
+                        },
+                    )
+                }
+
+            SubPage.DanmakuSize ->
+                listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map { value ->
+                    SubOption(
+                        key = value.toString(),
+                        label = "${(value * 100).toInt()}%",
+                        selected = abs(uiState.danmakuState.scale - value) < 0.03f,
+                        onClick = {
+                            onDanmakuSizeChange(value)
+                            subPage = null
+                        },
+                    )
+                }
+
+            SubPage.DanmakuOpacity ->
+                listOf(0.2f, 0.4f, 0.6f, 0.8f, 1f).map { value ->
+                    SubOption(
+                        key = value.toString(),
+                        label = "${(value * 100).toInt()}%",
+                        selected = abs(uiState.danmakuState.opacity - value) < 0.03f,
+                        onClick = {
+                            onDanmakuOpacityChange(value)
+                            subPage = null
+                        },
+                    )
+                }
+
+            SubPage.DanmakuSpeed ->
+                listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f).map { value ->
+                    SubOption(
+                        key = value.toString(),
+                        label = "${value}x",
+                        selected = abs(uiState.danmakuState.speedFactor - value) < 0.03f,
+                        onClick = {
+                            onDanmakuSpeedFactorChange(value)
+                            subPage = null
+                        },
+                    )
+                }
+
+            SubPage.DanmakuAiLevel ->
+                (0..3).map { level ->
+                    SubOption(
+                        key = level.toString(),
+                        label = level.toString(),
+                        selected = uiState.danmakuState.aiCloudLevel == level,
+                        onClick = {
+                            onDanmakuAiCloudLevelChange(level)
+                            subPage = null
+                        },
+                    )
+                }
+
+            SubPage.SubtitleTrack -> {
+                val tracks = listOf(offSubtitle) + uiState.subtitleList
+                tracks.map { track ->
+                    val label =
+                        if (track.id == -1) {
+                            "关闭"
+                        } else {
+                            track.langDoc.ifBlank { track.lang }.ifBlank { "字幕 ${track.id}" }
+                        }
+                    SubOption(
+                        key = track.id.toString(),
+                        label = label,
+                        selected =
+                            (uiState.subtitleId == -1L && track.id == -1) ||
+                                (uiState.subtitleId != -1L && track.id.toLong() == uiState.subtitleId),
+                        onClick = {
+                            onSubtitleChange(track)
+                            subPage = null
+                        },
+                    )
+                }
+            }
+
+            SubPage.SubtitleSize ->
+                listOf(24, 32, 40, 48, 56, 64).map { size ->
+                    SubOption(
+                        key = size.toString(),
+                        label = size.toString(),
+                        selected = uiState.subtitleState.fontSize == size,
+                        onClick = {
+                            onSubtitleSizeChange(size)
+                            subPage = null
+                        },
+                    )
+                }
+
+            SubPage.SubtitleOpacity ->
+                listOf(0.2f, 0.4f, 0.6f, 0.8f, 1f).map { value ->
+                    SubOption(
+                        key = value.toString(),
+                        label = "${(value * 100).toInt()}%",
+                        selected = abs(uiState.subtitleState.opacity - value) < 0.03f,
+                        onClick = {
+                            onSubtitleBackgroundOpacityChange(value)
+                            subPage = null
+                        },
+                    )
+                }
+
+            SubPage.SubtitlePadding ->
+                listOf(0, 10, 20, 30, 40).map { padding ->
+                    SubOption(
+                        key = padding.toString(),
+                        label = padding.toString(),
+                        selected = uiState.subtitleState.bottomPadding == padding,
+                        onClick = {
+                            onSubtitleBottomPadding(padding)
+                            subPage = null
+                        },
+                    )
+                }
+
+            SubPage.PlayMode ->
+                listOf(
+                    SubOption(
+                        key = "order",
+                        label = "顺序播放",
+                        selected = !isLooping,
+                        onClick = {
+                            if (isLooping) onToggleLoop()
+                            subPage = null
+                        },
+                    ),
+                    SubOption(
+                        key = "loop",
+                        label = "单集循环",
+                        selected = isLooping,
+                        onClick = {
+                            if (!isLooping) onToggleLoop()
+                            subPage = null
+                        },
+                    ),
+                )
+        }
+
     val settings: List<SettingSpec> =
         when (selectedCategory) {
             NavCategory.Picture -> {
-                val qualityIds = uiState.availableQuality.keys.toList()
                 val currentQualityId = uiState.mediaProfileState.qualityId
                 val qualityText =
                     uiState.availableQuality[currentQualityId] ?: currentQualityId.toString()
@@ -265,11 +516,7 @@ private fun MenuControllerContent(
                             title = "画面比例",
                             value = aspectText,
                             showArrow = true,
-                            onClick = {
-                                VideoAspectRatio.entries.nextAfter(uiState.aspectRatio)?.let(
-                                    onAspectRatioChange,
-                                )
-                            },
+                            onClick = { subPage = SubPage.Aspect },
                         ),
                     )
                     add(
@@ -278,9 +525,7 @@ private fun MenuControllerContent(
                             title = "分辨率",
                             value = qualityText,
                             showArrow = true,
-                            onClick = {
-                                qualityIds.nextAfter(currentQualityId)?.let(onResolutionChange)
-                            },
+                            onClick = { subPage = SubPage.Quality },
                         ),
                     )
                     add(
@@ -289,11 +534,7 @@ private fun MenuControllerContent(
                             title = "编码",
                             value = codecText,
                             showArrow = true,
-                            onClick = {
-                                uiState.availableVideoCodec.nextAfter(
-                                    uiState.mediaProfileState.videoCodec,
-                                )?.let(onCodecChange)
-                            },
+                            onClick = { subPage = SubPage.Codec },
                         ),
                     )
                     add(
@@ -302,7 +543,8 @@ private fun MenuControllerContent(
                             title = "旋转",
                             subtitle = "旋转和镜像只用于这次播放",
                             value = "${rotationDegrees}°",
-                            onClick = { onRotationChange((rotationDegrees + 90) % 360) },
+                            showArrow = true,
+                            onClick = { subPage = SubPage.Rotation },
                         ),
                     )
                     add(
@@ -325,17 +567,15 @@ private fun MenuControllerContent(
                         SettingSpec(
                             key = "speed_fine",
                             title = "微调",
-                            subtitle = "每按一下 0.05，长按连续改；确认键回到 1.0x",
+                            subtitle = "左右键按一下 0.05，确认键回到 1.0x",
                             value = "－  $speedText  ＋",
-                            onClick = {
-                                val next =
-                                    if (speed >= 3.0f) {
-                                        0.5f
-                                    } else {
-                                        (speed + 0.05f).coerceAtMost(3.0f)
-                                    }
-                                onPlaySpeedChange(next)
+                            onLeft = {
+                                onPlaySpeedChange((speed - 0.05f).coerceAtLeast(0.5f))
                             },
+                            onRight = {
+                                onPlaySpeedChange((speed + 0.05f).coerceAtMost(3.0f))
+                            },
+                            onClick = { onPlaySpeedChange(1f) },
                         ),
                     )
 
@@ -344,7 +584,7 @@ private fun MenuControllerContent(
                         add(
                             SettingSpec(
                                 key = "speed_$item",
-                                title = "${item}x",
+                                title = if (selected) "✓  ${item}x" else "${item}x",
                                 subtitle = if (selected) "只用于这次播放" else null,
                                 selected = selected,
                                 onClick = { onPlaySpeedChange(item) },
@@ -372,9 +612,7 @@ private fun MenuControllerContent(
                             subtitle = "切换当前视频音轨",
                             value = currentAudio.toString(),
                             showArrow = true,
-                            onClick = {
-                                uiState.availableAudio.nextAfter(currentAudio)?.let(onAudioChange)
-                            },
+                            onClick = { subPage = SubPage.Audio },
                         ),
                     )
                     add(
@@ -390,10 +628,6 @@ private fun MenuControllerContent(
 
             NavCategory.Danmaku -> {
                 val danmakuOn = uiState.danmakuState.enabledTypes.isNotEmpty()
-                val areaSteps = listOf(0.25f, 0.5f, 0.75f, 1f)
-                val scaleSteps = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
-                val opacitySteps = listOf(0.2f, 0.4f, 0.6f, 0.8f, 1f)
-                val speedSteps = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f)
 
                 buildList {
                     add(
@@ -416,9 +650,7 @@ private fun MenuControllerContent(
                             title = "显示区域",
                             value = "${(uiState.danmakuState.area * 100).toInt()}%",
                             showArrow = true,
-                            onClick = {
-                                onDanmakuAreaChange(nextFloat(uiState.danmakuState.area, areaSteps))
-                            },
+                            onClick = { subPage = SubPage.DanmakuArea },
                         ),
                     )
                     add(
@@ -427,9 +659,7 @@ private fun MenuControllerContent(
                             title = "字号",
                             value = "${(uiState.danmakuState.scale * 100).toInt()}%",
                             showArrow = true,
-                            onClick = {
-                                onDanmakuSizeChange(nextFloat(uiState.danmakuState.scale, scaleSteps))
-                            },
+                            onClick = { subPage = SubPage.DanmakuSize },
                         ),
                     )
                     add(
@@ -438,11 +668,7 @@ private fun MenuControllerContent(
                             title = "不透明度",
                             value = "${(uiState.danmakuState.opacity * 100).toInt()}%",
                             showArrow = true,
-                            onClick = {
-                                onDanmakuOpacityChange(
-                                    nextFloat(uiState.danmakuState.opacity, opacitySteps),
-                                )
-                            },
+                            onClick = { subPage = SubPage.DanmakuOpacity },
                         ),
                     )
                     add(
@@ -451,11 +677,7 @@ private fun MenuControllerContent(
                             title = "弹幕速度",
                             value = "${uiState.danmakuState.speedFactor}x",
                             showArrow = true,
-                            onClick = {
-                                onDanmakuSpeedFactorChange(
-                                    nextFloat(uiState.danmakuState.speedFactor, speedSteps),
-                                )
-                            },
+                            onClick = { subPage = SubPage.DanmakuSpeed },
                         ),
                     )
                     add(
@@ -513,11 +735,7 @@ private fun MenuControllerContent(
                             title = "AI 云屏蔽等级",
                             value = uiState.danmakuState.aiCloudLevel.toString(),
                             showArrow = true,
-                            onClick = {
-                                onDanmakuAiCloudLevelChange(
-                                    (uiState.danmakuState.aiCloudLevel + 1) % 4,
-                                )
-                            },
+                            onClick = { subPage = SubPage.DanmakuAiLevel },
                         ),
                     )
                     add(
@@ -532,16 +750,6 @@ private fun MenuControllerContent(
             }
 
             NavCategory.Subtitle -> {
-                val offSubtitle =
-                    Subtitle(
-                        id = -1,
-                        lang = "",
-                        langDoc = "关闭",
-                        url = "",
-                        type = SubtitleType.CC,
-                        aiType = SubtitleAiType.Normal,
-                        aiStatus = SubtitleAiStatus.None,
-                    )
                 val tracks = listOf(offSubtitle) + uiState.subtitleList
                 val currentTrack =
                     tracks.firstOrNull { it.id.toLong() == uiState.subtitleId } ?: offSubtitle
@@ -551,8 +759,6 @@ private fun MenuControllerContent(
                     } else {
                         currentTrack.langDoc.ifBlank { currentTrack.lang }.ifBlank { "关闭" }
                     }
-                val sizeSteps = listOf(24, 32, 40, 48, 56, 64)
-                val paddingSteps = listOf(0, 10, 20, 30, 40)
 
                 buildList {
                     add(
@@ -561,9 +767,7 @@ private fun MenuControllerContent(
                             title = "字幕轨道",
                             value = currentName,
                             showArrow = true,
-                            onClick = {
-                                tracks.nextAfter(currentTrack)?.let(onSubtitleChange)
-                            },
+                            onClick = { subPage = SubPage.SubtitleTrack },
                         ),
                     )
                     add(
@@ -572,11 +776,7 @@ private fun MenuControllerContent(
                             title = "样式 / 字号",
                             value = "${uiState.subtitleState.fontSize}",
                             showArrow = true,
-                            onClick = {
-                                sizeSteps.nextAfter(uiState.subtitleState.fontSize)?.let(
-                                    onSubtitleSizeChange,
-                                )
-                            },
+                            onClick = { subPage = SubPage.SubtitleSize },
                         ),
                     )
                     add(
@@ -585,14 +785,7 @@ private fun MenuControllerContent(
                             title = "背景不透明度",
                             value = "${(uiState.subtitleState.opacity * 100).toInt()}%",
                             showArrow = true,
-                            onClick = {
-                                onSubtitleBackgroundOpacityChange(
-                                    nextFloat(
-                                        uiState.subtitleState.opacity,
-                                        listOf(0.2f, 0.4f, 0.6f, 0.8f, 1f),
-                                    ),
-                                )
-                            },
+                            onClick = { subPage = SubPage.SubtitleOpacity },
                         ),
                     )
                     add(
@@ -601,11 +794,7 @@ private fun MenuControllerContent(
                             title = "底部间距",
                             value = "${uiState.subtitleState.bottomPadding}",
                             showArrow = true,
-                            onClick = {
-                                paddingSteps.nextAfter(uiState.subtitleState.bottomPadding)?.let(
-                                    onSubtitleBottomPadding,
-                                )
-                            },
+                            onClick = { subPage = SubPage.SubtitlePadding },
                         ),
                     )
                     add(
@@ -627,7 +816,7 @@ private fun MenuControllerContent(
                             title = "播放模式",
                             value = if (isLooping) "单集循环" else "顺序播放",
                             showArrow = true,
-                            onClick = onToggleLoop,
+                            onClick = { subPage = SubPage.PlayMode },
                         ),
                     )
                     add(
@@ -658,105 +847,213 @@ private fun MenuControllerContent(
         CompositionLocalProvider(
             LocalMenuFocusStateData provides MenuFocusStateData(focusState = focusState),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(
-                    modifier =
-                        Modifier
-                            .width(108.dp)
-                            .heightIn(max = ContentMaxHeight)
-                            .verticalScroll(rememberScrollState())
-                            .onPreviewKeyEvent { event ->
-                                if (event.type == KeyEventType.KeyUp) {
-                                    if (event.key == Key.Enter ||
-                                        event.key == Key.DirectionCenter
-                                    ) {
-                                        return@onPreviewKeyEvent false
-                                    }
-                                    return@onPreviewKeyEvent true
-                                }
-                                false
-                            },
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    NavCategory.entries.forEachIndexed { index, category ->
-                        val selected = selectedCategory == category
-                        Surface(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(34.dp)
-                                    .then(
-                                        if (index == 0) {
-                                            Modifier.focusRequester(navFocusRequester)
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
-                                    .onFocusChanged {
-                                        if (it.hasFocus) {
-                                            selectedCategory = category
-                                            focusState = MenuFocusState.MenuNav
-                                        }
-                                    }
-                                    .touchClickable(
-                                        onClick = {
-                                            selectedCategory = category
-                                            focusState = MenuFocusState.Menu
-                                        },
-                                    ),
-                            onClick = {
-                                selectedCategory = category
-                                focusState = MenuFocusState.Menu
-                            },
-                            shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(17.dp)),
-                            colors =
-                                ClickableSurfaceDefaults.colors(
-                                    containerColor =
-                                        if (selected) NavSelectedColor else Color.Transparent,
-                                    contentColor =
-                                        if (selected) NavSelectedTextColor else NavTextColor,
-                                    focusedContainerColor =
-                                        if (selected) NavSelectedColor else NavFocusBg,
-                                    focusedContentColor =
-                                        if (selected) NavSelectedTextColor else ItemTextColor,
-                                ),
-                        ) {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = category.title,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
+            val currentPage = subPage
+            if (currentPage != null) {
+                val options = optionsFor(currentPage)
+                val selectedIndex = options.indexOfFirst { it.selected }.takeIf { it >= 0 } ?: 0
+
+                LaunchedEffect(currentPage) {
+                    delay(60)
+                    runCatching { subFocusRequester.requestFocus() }
                 }
 
                 Column(
                     modifier =
                         Modifier
-                            .weight(1f)
-                            .heightIn(max = ContentMaxHeight)
-                            .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
-                    settings.forEach { spec ->
-                        SettingRow(
-                            spec = spec,
-                            focusedKey = focusedKey,
-                            onFocused = { focusedKey = it },
-                        )
+                    Text(
+                        text = currentPage.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ItemTextColor,
+                        fontWeight = FontWeight.Bold,
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = ContentMaxHeight - 34.dp)
+                                .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (options.isEmpty()) {
+                            Text(
+                                text = "暂无可选项",
+                                color = ItemSubTextColor,
+                                modifier = Modifier.padding(vertical = 12.dp),
+                            )
+                        } else {
+                            options.forEachIndexed { index, option ->
+                                SubOptionRow(
+                                    option = option,
+                                    modifier =
+                                        Modifier.then(
+                                            if (index == selectedIndex) {
+                                                Modifier.focusRequester(subFocusRequester)
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .width(108.dp)
+                                .heightIn(max = ContentMaxHeight)
+                                .verticalScroll(rememberScrollState())
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type == KeyEventType.KeyUp) {
+                                        if (event.key == Key.Enter ||
+                                            event.key == Key.DirectionCenter
+                                        ) {
+                                            return@onPreviewKeyEvent false
+                                        }
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    false
+                                },
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        NavCategory.entries.forEachIndexed { index, category ->
+                            val selected = selectedCategory == category
+                            Surface(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(34.dp)
+                                        .then(
+                                            if (index == 0) {
+                                                Modifier.focusRequester(navFocusRequester)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .onFocusChanged {
+                                            if (it.hasFocus) {
+                                                selectedCategory = category
+                                                focusState = MenuFocusState.MenuNav
+                                            }
+                                        }
+                                        .touchClickable(
+                                            onClick = {
+                                                selectedCategory = category
+                                                focusState = MenuFocusState.Menu
+                                            },
+                                        ),
+                                onClick = {
+                                    selectedCategory = category
+                                    focusState = MenuFocusState.Menu
+                                },
+                                shape =
+                                    ClickableSurfaceDefaults.shape(
+                                        shape = RoundedCornerShape(17.dp),
+                                    ),
+                                colors =
+                                    ClickableSurfaceDefaults.colors(
+                                        containerColor =
+                                            if (selected) NavSelectedColor else Color.Transparent,
+                                        contentColor =
+                                            if (selected) NavSelectedTextColor else NavTextColor,
+                                        focusedContainerColor =
+                                            if (selected) NavSelectedColor else NavFocusBg,
+                                        focusedContentColor =
+                                            if (selected) NavSelectedTextColor else ItemTextColor,
+                                    ),
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = category.title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight =
+                                            if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .heightIn(max = ContentMaxHeight)
+                                .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        settings.forEach { spec ->
+                            SettingRow(
+                                spec = spec,
+                                focusedKey = focusedKey,
+                                onFocused = { focusedKey = it },
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SubOptionRow(
+    option: SubOption,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier =
+            modifier
+                .fillMaxWidth(),
+        onClick = option.onClick,
+        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(8.dp)),
+        colors =
+            ClickableSurfaceDefaults.colors(
+                containerColor =
+                    if (option.selected) {
+                        ItemFocusColor.copy(alpha = 0.55f)
+                    } else {
+                        Color.Transparent
+                    },
+                contentColor = ItemTextColor,
+                focusedContainerColor = ItemFocusColor,
+                focusedContentColor = ItemTextColor,
+            ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (option.selected) "✓" else "  ",
+                style = MaterialTheme.typography.bodyLarge,
+                color = ItemTextColor,
+                modifier = Modifier.width(22.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = option.label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = ItemTextColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -774,6 +1071,31 @@ private fun SettingRow(
             Modifier
                 .fillMaxWidth()
                 .onFocusChanged { if (it.isFocused) onFocused(spec.key) }
+                .onPreviewKeyEvent { event ->
+                    when (event.key) {
+                        Key.DirectionLeft -> {
+                            val action = spec.onLeft
+                            if (action != null) {
+                                if (event.type == KeyEventType.KeyDown) action()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+
+                        Key.DirectionRight -> {
+                            val action = spec.onRight
+                            if (action != null) {
+                                if (event.type == KeyEventType.KeyDown) action()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+
+                        else -> false
+                    }
+                }
                 .touchClickable(onClick = spec.onClick),
         onClick = spec.onClick,
         shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(8.dp)),
@@ -809,7 +1131,7 @@ private fun SettingRow(
                         text = spec.subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = ItemSubTextColor,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
