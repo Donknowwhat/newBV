@@ -420,11 +420,15 @@ fun SkipAssistantOverlay(
                     }
                     .focusRequester(focusRequester)
                     .focusable()
-                    .touchClickable {
-                        skipped.add(prompt.uuid)
-                        pendingPrompt = null
-                        onSeekTo(prompt.endMs)
-                    }
+                    .focusRequester(focusRequester)
+.focusable()
+.touchClickable(
+    onClick = {
+        skipped.add(prompt.uuid)
+        pendingPrompt = null
+        onSeekTo(prompt.endMs)
+    },
+)
                     .padding(horizontal = 16.dp, vertical = 9.dp),
         ) {
             Text(
