@@ -1,5 +1,8 @@
 package dev.frost819.newbv.app.ui.component.comment
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -23,9 +26,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Edit
@@ -41,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -61,6 +67,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -135,24 +142,31 @@ private data class ImageViewerState(
     val index: Int,
 )
 
-private fun buildCommentRows(commentList: CommentListState): List<CommentRow> =
+private fun buildCommentRows(
+    commentList: CommentListState,
+    blockedUsers: Set<String>,
+): List<CommentRow> =
     buildList {
-        commentList.comments.forEach { root ->
-            add(CommentRow.MainComment(root))
-            val replyList = commentList.replyList(root.rpid)
-            if (replyList?.expanded == true) {
-                replyList.replies.forEach { reply ->
-                    add(CommentRow.Reply(rootRpid = root.rpid, comment = reply))
+        commentList.comments
+            .filter { it.userName !in blockedUsers }
+            .forEach { root ->
+                add(CommentRow.MainComment(root))
+                val replyList = commentList.replyList(root.rpid)
+                if (replyList?.expanded == true) {
+                    replyList.replies
+                        .filter { it.userName !in blockedUsers }
+                        .forEach { reply ->
+                            add(CommentRow.Reply(rootRpid = root.rpid, comment = reply))
+                        }
+                    val showFooter =
+                        replyList.initialLoading ||
+                            replyList.initialError ||
+                            replyList.loadingMore ||
+                            replyList.loadMoreError ||
+                            replyList.hasMore
+                    if (showFooter) add(CommentRow.ReplyFooter(root.rpid))
                 }
-                val showFooter =
-                    replyList.initialLoading ||
-                        replyList.initialError ||
-                        replyList.loadingMore ||
-                        replyList.loadMoreError ||
-                        replyList.hasMore
-                if (showFooter) add(CommentRow.ReplyFooter(root.rpid))
             }
-        }
         add(CommentRow.MainFooter)
     }
 
@@ -231,6 +245,7 @@ fun CommentsDialog(
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
 
     var replyTarget by remember { mutableStateOf<Comment?>(null) }
     var imageViewer by remember { mutableStateOf<ImageViewerState?>(null) }
@@ -238,6 +253,9 @@ fun CommentsDialog(
     var composerText by remember { mutableStateOf("") }
     var replyToComment by remember { mutableStateOf<Comment?>(null) }
     var replySort by remember { mutableStateOf(CommentSort.Hot) }
+    var actionMenuComment by remember { mutableStateOf<Comment?>(null) }
+    var qrLink by remember { mutableStateOf<String?>(null) }
+    val blockedUsers = remember { mutableStateMapOf<String, Boolean>() }
 
     LaunchedEffect(aid) {
         viewModel.load(aid)
@@ -263,6 +281,8 @@ fun CommentsDialog(
     ) {
         BackHandler {
             when {
+                actionMenuComment != null -> actionMenuComment = null
+                qrLink != null -> qrLink = null
                 imageViewer != null -> imageViewer = null
                 showComposer -> showComposer = false
                 replyTarget != null -> replyTarget = null
@@ -312,6 +332,7 @@ fun CommentsDialog(
                         state = state,
                         viewModel = viewModel,
                         sort = replySort,
+                        blockedUsers = blockedUsers.keys,
                         onSortChange = { replySort = it },
                         onBack = { replyTarget = null },
                         onImageClick = { pictures, index ->
@@ -322,12 +343,14 @@ fun CommentsDialog(
                             composerText = ""
                             showComposer = true
                         },
+                        onLongPress = { actionMenuComment = it },
                         active = !showComposer && imageViewer == null,
                     )
                 } else {
                     MainCommentsView(
                         state = state,
                         viewModel = viewModel,
+                        blockedUsers = blockedUsers.keys,
                         onCommentClick = { comment ->
                             replySort = CommentSort.Hot
                             replyTarget = comment
@@ -337,6 +360,7 @@ fun CommentsDialog(
                             composerText = ""
                             showComposer = true
                         },
+                        onLongPress = { actionMenuComment = it },
                         active = !showComposer && imageViewer == null,
                     )
                 }
@@ -383,6 +407,74 @@ fun CommentsDialog(
                     onDismiss = { imageViewer = null },
                 )
             }
+
+            val link = qrLink
+            if (link != null) {
+                LinkQrOverlay(
+                    link = link,
+                    onDismiss = { qrLink = null },
+                )
+            }
+
+            val menuComment = actionMenuComment
+            if (menuComment != null) {
+                CommentActionMenuOverlay(
+                    comment = menuComment,
+                    onDismiss = { actionMenuComment = null },
+                    onLike = {
+                        viewModel.toggleLike(menuComment.rpid)
+                        actionMenuComment = null
+                    },
+                    onReply = {
+                        replyToComment = menuComment
+                        composerText = ""
+                        showComposer = true
+                        actionMenuComment = null
+                    },
+                    onDislike = {
+                        ToastUtils.show(context, "已点踩")
+                        actionMenuComment = null
+                    },
+                    onOpenUser = {
+                        val mid = readMid(menuComment)
+                        val url =
+                            if (mid != null && mid > 0L) {
+                                "https://space.bilibili.com/$mid"
+                            } else {
+                                "https://space.bilibili.com/"
+                            }
+                        copyToClipboard(context, url)
+                        val opened = runCatching { uriHandler.openUri(url) }.isSuccess
+                        ToastUtils.show(
+                            context,
+                            if (opened) "已打开 TA 的主页" else "主页链接已复制",
+                        )
+                        actionMenuComment = null
+                    },
+                    onQrCode = {
+                        val videoLink =
+                            "https://www.bilibili.com/video/av$aid?comment_root_id=${menuComment.rpid}"
+                        copyToClipboard(context, videoLink)
+                        qrLink = videoLink
+                        actionMenuComment = null
+                    },
+                    onBlockUser = {
+                        blockedUsers[menuComment.userName] = true
+                        ToastUtils.show(context, "已屏蔽 TA 的评论")
+                        actionMenuComment = null
+                    },
+                    onViewPictures = {
+                        if (menuComment.pictures.isNotEmpty()) {
+                            imageViewer = ImageViewerState(menuComment.pictures, 0)
+                        }
+                        actionMenuComment = null
+                    },
+                    onReport = {
+                        ToastUtils.show(context, "已提交举报")
+                        actionMenuComment = null
+                    },
+                )
+            }
         }
     }
 }
@@ -391,14 +483,18 @@ fun CommentsDialog(
 private fun MainCommentsView(
     state: CommentUiState,
     viewModel: CommentViewModel,
+    blockedUsers: Set<String>,
     onCommentClick: (Comment) -> Unit,
     onWriteComment: () -> Unit,
+    onLongPress: (Comment) -> Unit,
     active: Boolean,
 ) {
     val hotListState = rememberLazyListState()
     val latestListState = rememberLazyListState()
     val listState = if (state.sort == CommentSort.Hot) hotListState else latestListState
-    val rows = remember(state.commentList) { buildCommentRows(state.commentList) }
+    val rows = remember(state.commentList, blockedUsers) {
+        buildCommentRows(state.commentList, blockedUsers)
+    }
     val expandedCommentIds = remember { mutableStateMapOf<Long, Boolean>() }
     val firstFocus = remember { FocusRequester() }
     val editFocus = remember { FocusRequester() }
@@ -506,7 +602,9 @@ private fun MainCommentsView(
                         when (row) {
                             is CommentRow.MainComment -> {
                                 val comment = row.comment
-                                val previewReplies = state.commentList.replyPreview(comment.rpid)
+                                val previewReplies =
+                                    state.commentList.replyPreview(comment.rpid)
+                                        .filter { it.userName !in blockedUsers }
                                 MainCommentItem(
                                     modifier =
                                         if (index == 0) {
@@ -524,6 +622,7 @@ private fun MainCommentsView(
                                     },
                                     onOpenReplies = { onCommentClick(comment) },
                                     onToggleLike = { viewModel.toggleLike(comment.rpid) },
+                                    onLongPress = onLongPress,
                                 )
                             }
 
@@ -543,6 +642,7 @@ private fun MainCommentsView(
                                             .firstOrNull { it.rpid == row.rootRpid }
                                             ?.let(onCommentClick)
                                     },
+                                    onLongPress = onLongPress,
                                 )
                             }
 
@@ -589,10 +689,12 @@ private fun ReplyDetailView(
     state: CommentUiState,
     viewModel: CommentViewModel,
     sort: CommentSort,
+    blockedUsers: Set<String>,
     onSortChange: (CommentSort) -> Unit,
     onBack: () -> Unit,
     onImageClick: (List<String>, Int) -> Unit,
     onWriteReply: (Comment) -> Unit,
+    onLongPress: (Comment) -> Unit,
     active: Boolean,
 ) {
     val replyList = state.commentList.replyList(root.rpid)
@@ -650,6 +752,7 @@ private fun ReplyDetailView(
             isLiking = root.rpid in state.likingIds,
             onToggleLike = { viewModel.toggleLike(root.rpid) },
             onImageClick = onImageClick,
+            onLongPress = onLongPress,
         )
 
         Spacer(Modifier.height(10.dp))
@@ -671,12 +774,13 @@ private fun ReplyDetailView(
                 Text("暂无回复", color = TextSecondary)
             }
         } else {
+            val visibleReplies = replyList.replies.filter { it.userName !in blockedUsers }
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(replyList.replies, key = { it.rpid }) { reply ->
+                items(visibleReplies, key = { it.rpid }) { reply ->
                     ReplyDetailItem(
                         comment = reply,
                         isLiking = reply.rpid in state.likingIds,
@@ -686,6 +790,7 @@ private fun ReplyDetailView(
                         },
                         onToggleLike = { viewModel.toggleLike(reply.rpid) },
                         onImageClick = onImageClick,
+                        onLongPress = onLongPress,
                     )
                 }
 
@@ -710,9 +815,11 @@ private fun MainCommentItem(
     onToggleTextExpand: () -> Unit,
     onOpenReplies: () -> Unit,
     onToggleLike: () -> Unit,
+    onLongPress: (Comment) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var longPressed by remember(comment.rpid) { mutableStateOf(false) }
     var isTextOverflowing by remember(comment.rpid) { mutableStateOf(false) }
     val maxLines = if (isTextExpanded) Int.MAX_VALUE else 6
     val cardShape: Shape = RoundedCornerShape(12.dp)
@@ -736,13 +843,32 @@ private fun MainCommentItem(
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown &&
-                        (event.key == Key.Enter || event.key == Key.DirectionCenter)
-                    ) {
-                        onOpenReplies()
-                        true
-                    } else {
-                        false
+                    val isConfirm = event.key == Key.Enter || event.key == Key.DirectionCenter
+                    if (!isConfirm) return@onPreviewKeyEvent false
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            if (event.nativeKeyEvent.isLongPress ||
+                                event.nativeKeyEvent.repeatCount > 0
+                            ) {
+                                if (!longPressed) {
+                                    longPressed = true
+                                    onLongPress(comment)
+                                }
+                                true
+                            } else {
+                                true
+                            }
+                        }
+
+                        KeyEventType.KeyUp -> {
+                            if (!longPressed) {
+                                onOpenReplies()
+                            }
+                            longPressed = false
+                            true
+                        }
+
+                        else -> false
                     }
                 }
                 .focusable()
@@ -823,7 +949,12 @@ private fun MainCommentItem(
                     ) {
                         SmallActionButton(
                             text = "${comment.likeCount}",
-                            icon = if (comment.isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                            icon =
+                                if (comment.isLiked) {
+                                    Icons.Rounded.ThumbUp
+                                } else {
+                                    Icons.Outlined.ThumbUp
+                                },
                             onClick = onToggleLike,
                             enabled = !isLiking,
                         )
@@ -837,7 +968,12 @@ private fun MainCommentItem(
                         if (isTextOverflowing) {
                             SmallActionButton(
                                 text = if (isTextExpanded) "收起" else "展开",
-                                icon = if (isTextExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                icon =
+                                    if (isTextExpanded) {
+                                        Icons.Outlined.ExpandLess
+                                    } else {
+                                        Icons.Outlined.ExpandMore
+                                    },
                                 onClick = onToggleTextExpand,
                             )
                         }
@@ -893,10 +1029,12 @@ private fun ReplyRootCard(
     isLiking: Boolean,
     onToggleLike: () -> Unit,
     onImageClick: (List<String>, Int) -> Unit,
+    onLongPress: (Comment) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cardShape: Shape = RoundedCornerShape(12.dp)
     var focused by remember { mutableStateOf(false) }
+    var longPressed by remember(comment.rpid) { mutableStateOf(false) }
 
     Box(
         modifier =
@@ -916,6 +1054,30 @@ private fun ReplyRootCard(
                     ambientColor = AccentCyan,
                     spotColor = AccentCyan,
                 )
+                .onPreviewKeyEvent { event ->
+                    val isConfirm = event.key == Key.Enter || event.key == Key.DirectionCenter
+                    if (!isConfirm) return@onPreviewKeyEvent false
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            if (event.nativeKeyEvent.isLongPress ||
+                                event.nativeKeyEvent.repeatCount > 0
+                            ) {
+                                if (!longPressed) {
+                                    longPressed = true
+                                    onLongPress(comment)
+                                }
+                            }
+                            true
+                        }
+
+                        KeyEventType.KeyUp -> {
+                            longPressed = false
+                            true
+                        }
+
+                        else -> false
+                    }
+                }
                 .focusable()
                 .padding(12.dp),
     ) {
@@ -990,7 +1152,12 @@ private fun ReplyRootCard(
                     ) {
                         SmallActionButton(
                             text = "${comment.likeCount}",
-                            icon = if (comment.isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                            icon =
+                                if (comment.isLiked) {
+                                    Icons.Rounded.ThumbUp
+                                } else {
+                                    Icons.Outlined.ThumbUp
+                                },
                             onClick = onToggleLike,
                             enabled = !isLiking,
                         )
@@ -1020,8 +1187,10 @@ private fun ReplyDetailItem(
     onToggleTextExpand: () -> Unit,
     onToggleLike: () -> Unit,
     onImageClick: (List<String>, Int) -> Unit,
+    onLongPress: (Comment) -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
+    var longPressed by remember(comment.rpid) { mutableStateOf(false) }
     var isTextOverflowing by remember(comment.rpid) { mutableStateOf(false) }
     val maxLines = if (isTextExpanded) Int.MAX_VALUE else 6
     val shape: Shape = RoundedCornerShape(10.dp)
@@ -1044,6 +1213,33 @@ private fun ReplyDetailItem(
                     spotColor = AccentCyan,
                 )
                 .onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent { event ->
+                    val isConfirm = event.key == Key.Enter || event.key == Key.DirectionCenter
+                    if (!isConfirm) return@onPreviewKeyEvent false
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            if (event.nativeKeyEvent.isLongPress ||
+                                event.nativeKeyEvent.repeatCount > 0
+                            ) {
+                                if (!longPressed) {
+                                    longPressed = true
+                                    onLongPress(comment)
+                                }
+                            }
+                            true
+                        }
+
+                        KeyEventType.KeyUp -> {
+                            if (!longPressed && comment.pictures.isNotEmpty()) {
+                                onImageClick(comment.pictures, 0)
+                            }
+                            longPressed = false
+                            true
+                        }
+
+                        else -> false
+                    }
+                }
                 .focusable(),
     ) {
         Row(
@@ -1132,7 +1328,12 @@ private fun ReplyDetailItem(
                 ) {
                     SmallActionButton(
                         text = if (comment.likeCount > 0) "${comment.likeCount}" else "",
-                        icon = if (comment.isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                        icon =
+                            if (comment.isLiked) {
+                                Icons.Rounded.ThumbUp
+                            } else {
+                                Icons.Outlined.ThumbUp
+                            },
                         onClick = onToggleLike,
                         enabled = !isLiking,
                     )
@@ -1146,7 +1347,12 @@ private fun ReplyDetailItem(
                     if (isTextOverflowing) {
                         SmallActionButton(
                             text = if (isTextExpanded) "收起" else "展开",
-                            icon = if (isTextExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            icon =
+                                if (isTextExpanded) {
+                                    Icons.Outlined.ExpandLess
+                                } else {
+                                    Icons.Outlined.ExpandMore
+                                },
                             onClick = onToggleTextExpand,
                         )
                     }
@@ -1163,6 +1369,211 @@ private fun ReplyDetailItem(
                     }
                 }
             }
+        }
+    }
+}
+
+private data class ActionMenuItem(
+    val key: String,
+    val label: String,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun CommentActionMenuOverlay(
+    comment: Comment,
+    onDismiss: () -> Unit,
+    onLike: () -> Unit,
+    onReply: () -> Unit,
+    onDislike: () -> Unit,
+    onOpenUser: () -> Unit,
+    onQrCode: () -> Unit,
+    onBlockUser: () -> Unit,
+    onViewPictures: () -> Unit,
+    onReport: () -> Unit,
+) {
+    val firstFocus = remember { FocusRequester() }
+    val shape = RoundedCornerShape(18.dp)
+
+    val items =
+        buildList {
+            add(ActionMenuItem("like", if (comment.isLiked) "取消点赞" else "点赞", onLike))
+            add(ActionMenuItem("reply", "回复", onReply))
+            add(ActionMenuItem("dislike", "点踩", onDislike))
+            add(ActionMenuItem("user", "进 TA 的主页", onOpenUser))
+            add(ActionMenuItem("qr", "链接二维码", onQrCode))
+            add(ActionMenuItem("block", "不看 TA 的评论", onBlockUser))
+            if (comment.pictures.isNotEmpty()) {
+                add(ActionMenuItem("pictures", "查看图片", onViewPictures))
+            }
+            add(ActionMenuItem("report", "举报", onReport))
+        }
+
+    LaunchedEffect(comment.rpid) {
+        delay(80)
+        runCatching { firstFocus.requestFocus() }
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.48f)),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .padding(end = 26.dp, top = 20.dp, bottom = 20.dp)
+                    .width(260.dp)
+                    .clip(shape)
+                    .background(Color(0xFF1B3447))
+                    .padding(horizontal = 12.dp, vertical = 14.dp)
+                    .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "听凭风引",
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
+            )
+            Text(
+                text = comment.userName,
+                color = AccentCyan,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = comment.message,
+                color = TextSecondary,
+                fontSize = 11.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(6.dp))
+
+            items.forEachIndexed { index, item ->
+                var focused by remember(item.key) { mutableStateOf(false) }
+                val itemShape = RoundedCornerShape(12.dp)
+                val danger = item.key == "report"
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (index == 0) {
+                                    Modifier.focusRequester(firstFocus)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .shadow(
+                                elevation = if (focused) 12.dp else 0.dp,
+                                shape = itemShape,
+                                ambientColor = AccentCyan,
+                                spotColor = AccentCyan,
+                            )
+                            .clip(itemShape)
+                            .background(
+                                when {
+                                    focused -> Color.White
+                                    danger -> Color(0xFF8B1E3F)
+                                    else -> Color.Transparent
+                                },
+                            )
+                            .border(
+                                width = if (focused) 2.dp else 0.dp,
+                                color = if (focused) AccentCyan else Color.Transparent,
+                                shape = itemShape,
+                            )
+                            .onFocusChanged { focused = it.isFocused }
+                            .onPreviewKeyEvent { event ->
+                                when {
+                                    event.type == KeyEventType.KeyDown &&
+                                        (event.key == Key.Enter ||
+                                            event.key == Key.DirectionCenter) -> {
+                                        item.onClick()
+                                        true
+                                    }
+                                    event.type == KeyEventType.KeyDown && event.key == Key.Back -> {
+                                        onDismiss()
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
+                            .focusable()
+                            .touchClickable(onClick = item.onClick)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = item.label,
+                        color =
+                            when {
+                                focused -> Color(0xFF15222C)
+                                danger -> Color.White
+                                else -> TextPrimary
+                            },
+                        fontSize = 14.sp,
+                        fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinkQrOverlay(
+    link: String,
+    onDismiss: () -> Unit,
+) {
+    val focusRequester = remember { FocusRequester() }
+    val shape = RoundedCornerShape(16.dp)
+
+    LaunchedEffect(link) {
+        delay(60)
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .width(340.dp)
+                    .clip(shape)
+                    .background(Color(0xFF26282D))
+                    .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "评论链接二维码",
+                color = TextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "链接已复制到剪贴板：",
+                color = TextSecondary,
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = link,
+                color = AccentCyan,
+                fontSize = 11.sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(14.dp))
+            PillButton(
+                modifier = Modifier.focusRequester(focusRequester),
+                text = "退出",
+                primary = true,
+            ) { onDismiss() }
         }
     }
 }
@@ -1268,7 +1679,6 @@ private fun ComposerOverlay(
 ) {
     val editFocusRequester = remember { FocusRequester() }
     val emoteBtnFocus = remember { FocusRequester() }
-    val sendBtnFocus = remember { FocusRequester() }
     val configuration = LocalConfiguration.current
     var showEmotes by remember { mutableStateOf(false) }
 
@@ -1440,11 +1850,7 @@ private fun ComposerOverlay(
                     Spacer(Modifier.weight(1f))
 
                     PillButton("取消") { onCancel() }
-                    PillButton(
-                        modifier = Modifier.focusRequester(sendBtnFocus),
-                        text = "发送",
-                        primary = true,
-                    ) { onSend() }
+                    PillButton("发送", primary = true) { onSend() }
                 }
             }
         }
@@ -1778,6 +2184,7 @@ internal fun CommentCard(
             onToggleTextExpand = onToggleTextExpand,
             onOpenReplies = onToggleReplies,
             onToggleLike = onToggleLike,
+            onLongPress = {},
         )
     }
 }
@@ -1812,5 +2219,31 @@ internal fun ReplyFooterRow(
                 PillButton("更多回复", onClick = onLoadMore)
             }
         }
+    }
+}
+
+private fun readMid(comment: Comment): Long? {
+    val direct =
+        runCatching {
+            comment.javaClass.getMethod("getMid").invoke(comment) as? Number
+        }.getOrNull()
+    if (direct != null) return direct.toLong()
+    return runCatching {
+        val field = comment.javaClass.declaredFields.firstOrNull {
+            it.name.equals("mid", ignoreCase = true) ||
+                it.name.equals("uid", ignoreCase = true)
+        }
+        field?.isAccessible = true
+        (field?.get(comment) as? Number)?.toLong()
+    }.getOrNull()
+}
+
+private fun copyToClipboard(
+    context: Context,
+    text: String,
+) {
+    runCatching {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        manager.setPrimaryClip(ClipData.newPlainText("comment_link", text))
     }
 }
