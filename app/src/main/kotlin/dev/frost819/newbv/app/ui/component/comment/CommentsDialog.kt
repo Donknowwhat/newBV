@@ -68,11 +68,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
-import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import dev.frost819.newbv.app.entity.player.shortcut.PlayerCustomShortcutAction
@@ -339,12 +336,14 @@ fun CommentsDialog(
         ) {
             val panelShape: Shape = RoundedCornerShape(26.dp)
 
-            Surface(
+            Box(
                 modifier =
                     Modifier
                         .padding(end = 28.dp, top = 20.dp, bottom = 20.dp)
                         .width(panelWidth)
                         .fillMaxHeight(0.9f)
+                        .clip(panelShape)
+                        .background(PanelBg)
                         .cyanGlowBorder(
                             focused = true,
                             shape = panelShape,
@@ -352,12 +351,6 @@ fun CommentsDialog(
                             alwaysBorder = true,
                         )
                         .focusRequester(focusRequester),
-                shape = panelShape,
-                colors =
-                    SurfaceDefaults.colors(
-                        containerColor = PanelBg,
-                        contentColor = TextPrimary,
-                    ),
             ) {
                 if (replyTarget != null) {
                     ReplyDetailView(
@@ -734,28 +727,22 @@ private fun MainCommentItem(
     val maxLines = if (isTextExpanded) Int.MAX_VALUE else 6
     val cardShape: Shape = RoundedCornerShape(16.dp)
 
-    Surface(
+    Box(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .clip(cardShape)
+                .background(CardBg)
                 .cyanGlowBorder(
                     focused = focused,
                     shape = cardShape,
                     cornerRadiusDp = 16.dp,
                 )
                 .onFocusChanged { focused = it.isFocused }
-                .touchClickable(onClick = onOpenReplies),
-        onClick = onOpenReplies,
-        shape = ClickableSurfaceDefaults.shape(shape = cardShape),
-        colors =
-            ClickableSurfaceDefaults.colors(
-                containerColor = CardBg,
-                contentColor = TextPrimary,
-                focusedContainerColor = CardBg,
-                focusedContentColor = TextPrimary,
-            ),
+                .touchClickable(onClick = onOpenReplies)
+                .padding(16.dp),
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AsyncImage(
                     model = comment.avatar,
@@ -802,13 +789,12 @@ private fun MainCommentItem(
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             comment.pictures.take(3).forEachIndexed { index, url ->
-                                Surface(
+                                Box(
                                     modifier =
                                         Modifier
                                             .size(92.dp)
+                                            .clip(RoundedCornerShape(12.dp))
                                             .touchClickable(onClick = onOpenReplies),
-                                    onClick = onOpenReplies,
-                                    shape = RoundedCornerShape(12.dp),
                                 ) {
                                     AsyncImage(
                                         model = url,
@@ -910,25 +896,22 @@ private fun ReplyRootCard(
         runCatching { focusRequester.requestFocus() }
     }
 
-    Surface(
+    Box(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .focusRequester(focusRequester)
                 .onFocusChanged { focused = it.isFocused }
+                .clip(cardShape)
+                .background(CardBg)
                 .cyanGlowBorder(
                     focused = focused,
                     shape = cardShape,
                     cornerRadiusDp = 16.dp,
-                ),
-        shape = ClickableSurfaceDefaults.shape(shape = cardShape),
-        colors =
-            SurfaceDefaults.colors(
-                containerColor = CardBg,
-                contentColor = TextPrimary,
-            ),
+                )
+                .padding(16.dp),
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AsyncImage(
                     model = comment.avatar,
@@ -970,15 +953,14 @@ private fun ReplyRootCard(
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             comment.pictures.forEachIndexed { index, url ->
-                                Surface(
+                                Box(
                                     modifier =
                                         Modifier
                                             .size(96.dp)
+                                            .clip(RoundedCornerShape(12.dp))
                                             .touchClickable(
                                                 onClick = { onImageClick(comment.pictures, index) },
                                             ),
-                                    onClick = { onImageClick(comment.pictures, index) },
-                                    shape = RoundedCornerShape(12.dp),
                                 ) {
                                     AsyncImage(
                                         model = url,
@@ -1036,7 +1018,7 @@ private fun ReplyDetailItem(
     val maxLines = if (isTextExpanded) Int.MAX_VALUE else 6
     val shape: Shape = RoundedCornerShape(14.dp)
 
-    Surface(
+    Box(
         modifier =
             Modifier
                 .fillMaxWidth()
@@ -1046,12 +1028,6 @@ private fun ReplyDetailItem(
                     cornerRadiusDp = 14.dp,
                 )
                 .onFocusChanged { focused = it.isFocused },
-        shape = ClickableSurfaceDefaults.shape(shape = shape),
-        colors =
-            SurfaceDefaults.colors(
-                containerColor = Color.Transparent,
-                contentColor = TextPrimary,
-            ),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
@@ -1104,10 +1080,11 @@ private fun ReplyDetailItem(
                             val picShape: Shape = RoundedCornerShape(10.dp)
                             var picFocused by remember(url) { mutableStateOf(false) }
 
-                            Surface(
+                            Box(
                                 modifier =
                                     Modifier
                                         .size(88.dp)
+                                        .clip(picShape)
                                         .cyanGlowBorder(
                                             focused = picFocused,
                                             shape = picShape,
@@ -1117,8 +1094,6 @@ private fun ReplyDetailItem(
                                         .touchClickable(
                                             onClick = { onImageClick(comment.pictures, index) },
                                         ),
-                                onClick = { onImageClick(comment.pictures, index) },
-                                shape = RoundedCornerShape(10.dp),
                             ) {
                                 AsyncImage(
                                     model = url,
@@ -1285,16 +1260,15 @@ private fun ComposerOverlay(
         modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.58f)),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            modifier = Modifier.width((configuration.screenWidthDp * 0.44f).dp),
-            shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(18.dp)),
-            colors =
-                SurfaceDefaults.colors(
-                    containerColor = Color(0xFF26282D),
-                    contentColor = TextPrimary,
-                ),
+        Box(
+            modifier =
+                Modifier
+                    .width((configuration.screenWidthDp * 0.44f).dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF26282D))
+                    .padding(20.dp),
         ) {
-            Column(modifier = Modifier.padding(20.dp)) {
+            Column {
                 Text(
                     text = if (isReply) "回复 @${targetUserName ?: ""}" else "发表评论",
                     color = TextPrimary,
@@ -1368,9 +1342,11 @@ private fun SortChip(
             else -> TextPrimary
         }
 
-    Surface(
+    Box(
         modifier =
             Modifier
+                .clip(shape)
+                .background(containerColor)
                 .cyanGlowBorder(
                     focused = focused,
                     shape = shape,
@@ -1378,20 +1354,12 @@ private fun SortChip(
                     alwaysBorder = selected,
                 )
                 .onFocusChanged { focused = it.isFocused }
-                .touchClickable(onClick = onClick),
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = shape),
-        colors =
-            ClickableSurfaceDefaults.colors(
-                containerColor = containerColor,
-                contentColor = contentColor,
-                focusedContainerColor = containerColor,
-                focusedContentColor = contentColor,
-            ),
+                .touchClickable(onClick = onClick)
+                .padding(horizontal = 18.dp, vertical = 8.dp),
     ) {
         Text(
             text = text,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+            color = contentColor,
             fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Normal,
         )
     }
@@ -1401,10 +1369,12 @@ private fun SortChip(
 private fun BackCircleButton(onClick: () -> Unit) {
     val shape: Shape = CircleShape
 
-    Surface(
+    Box(
         modifier =
             Modifier
                 .size(44.dp)
+                .clip(shape)
+                .background(Color(0xFFE6F5FF))
                 .cyanGlowBorder(
                     focused = true,
                     shape = shape,
@@ -1412,23 +1382,14 @@ private fun BackCircleButton(onClick: () -> Unit) {
                     alwaysBorder = true,
                 )
                 .touchClickable(onClick = onClick),
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = shape),
-        colors =
-            ClickableSurfaceDefaults.colors(
-                containerColor = Color(0xFFE6F5FF),
-                contentColor = Color(0xFF162633),
-                focusedContainerColor = Color(0xFFE6F5FF),
-                focusedContentColor = Color(0xFF162633),
-            ),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = "返回",
-                modifier = Modifier.size(22.dp),
-            )
-        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+            contentDescription = "返回",
+            tint = Color(0xFF162633),
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
@@ -1441,30 +1402,25 @@ private fun IconButtonSurface(
     var focused by remember { mutableStateOf(false) }
     val shape: Shape = RoundedCornerShape(20.dp)
 
-    Surface(
+    Box(
         modifier =
             Modifier
+                .clip(shape)
+                .background(if (focused) FocusTagBg else Color(0xFF2D3036))
                 .cyanGlowBorder(
                     focused = focused,
                     shape = shape,
                     cornerRadiusDp = 20.dp,
                 )
                 .onFocusChanged { focused = it.isFocused }
-                .touchClickable(onClick = onClick),
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = shape),
-        colors =
-            ClickableSurfaceDefaults.colors(
-                containerColor = if (focused) FocusTagBg else Color(0xFF2D3036),
-                contentColor = if (focused) FocusTagText else TextPrimary,
-                focusedContainerColor = FocusTagBg,
-                focusedContentColor = FocusTagText,
-            ),
+                .touchClickable(onClick = onClick)
+                .padding(9.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = description,
-            modifier = Modifier.padding(9.dp).size(20.dp),
+            tint = if (focused) FocusTagText else TextPrimary,
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -1476,31 +1432,34 @@ private fun SmallActionButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
 ) {
+    var focused by remember { mutableStateOf(false) }
     val shape: Shape = RoundedCornerShape(8.dp)
 
-    Surface(
+    Box(
         modifier =
             Modifier
-                .touchClickable(onClick = onClick),
-        onClick = onClick,
-        enabled = enabled,
-        shape = ClickableSurfaceDefaults.shape(shape = shape),
-        colors =
-            ClickableSurfaceDefaults.colors(
-                containerColor = Color.Transparent,
-                contentColor = TextPrimary.copy(alpha = 0.92f),
-                focusedContainerColor = FocusBlueCard,
-                focusedContentColor = AccentCyan,
-            ),
+                .clip(shape)
+                .background(if (focused) FocusBlueCard else Color.Transparent)
+                .onFocusChanged { focused = it.isFocused }
+                .touchClickable(onClick = onClick, enabled = enabled)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(imageVector = icon, contentDescription = text, modifier = Modifier.size(18.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = text,
+                tint = if (focused) AccentCyan else TextPrimary.copy(alpha = 0.92f),
+                modifier = Modifier.size(18.dp),
+            )
             if (text.isNotEmpty()) {
-                Text(text, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    text = text,
+                    color = if (focused) AccentCyan else TextPrimary.copy(alpha = 0.92f),
+                    style = MaterialTheme.typography.labelMedium,
+                )
             }
         }
     }
@@ -1512,23 +1471,35 @@ private fun PillButton(
     primary: Boolean = false,
     onClick: () -> Unit,
 ) {
+    var focused by remember { mutableStateOf(false) }
     val shape: Shape = RoundedCornerShape(18.dp)
 
-    Surface(
-        modifier = Modifier.touchClickable(onClick = onClick),
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = shape),
-        colors =
-            ClickableSurfaceDefaults.colors(
-                containerColor = if (primary) Color(0xFF8FD3FF) else Color(0xFF34373D),
-                contentColor = if (primary) Color(0xFF102130) else TextPrimary,
-                focusedContainerColor = if (primary) Color(0xFFB4E3FF) else Color(0xFF4A4F58),
-                focusedContentColor = if (primary) Color(0xFF102130) else Color.White,
-            ),
+    val bg =
+        when {
+            primary && focused -> Color(0xFFB4E3FF)
+            primary -> Color(0xFF8FD3FF)
+            focused -> Color(0xFF4A4F58)
+            else -> Color(0xFF34373D)
+        }
+    val fg =
+        when {
+            primary -> Color(0xFF102130)
+            focused -> Color.White
+            else -> TextPrimary
+        }
+
+    Box(
+        modifier =
+            Modifier
+                .clip(shape)
+                .background(bg)
+                .onFocusChanged { focused = it.isFocused }
+                .touchClickable(onClick = onClick)
+                .padding(horizontal = 18.dp, vertical = 8.dp),
     ) {
         Text(
             text = text,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+            color = fg,
             fontWeight = FontWeight.Bold,
         )
     }
@@ -1536,13 +1507,16 @@ private fun PillButton(
 
 @Composable
 private fun BadgeTag(text: String) {
-    Surface(
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(6.dp)),
-        colors = SurfaceDefaults.colors(containerColor = BadgeBg, contentColor = Color.White),
+    Box(
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(BadgeBg)
+                .padding(horizontal = 7.dp, vertical = 2.dp),
     ) {
         Text(
             text = text,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            color = Color.White,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
         )
