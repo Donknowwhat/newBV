@@ -19,7 +19,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
  * 保证字节预算生效（否则时间窗未满足时会继续加载、继续占内存）。
  * 直播同样走该策略：缓冲越小越贴近直播边缘，也降低 `BEHIND_LIVE_WINDOW` 概率。
  */
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 internal object PlayerLoadControl {
     private const val MIB = 1024 * 1024
 
