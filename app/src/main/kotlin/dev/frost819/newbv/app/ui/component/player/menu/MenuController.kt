@@ -8,10 +8,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -70,9 +70,7 @@ private val ItemValueColor = Color(0xFFD6E1EB)
 private val ItemFocusColor = Color(0xFF1C6E99)
 private val NavFocusBg = Color(0xFF2A3B4D)
 
-private val PanelWidth = 480.dp
-private val PanelMaxHeight = 340.dp
-private val ContentMaxHeight = 316.dp
+private val PanelWidth = 430.dp
 
 private enum class NavCategory(val title: String) {
     Picture("画面"),
@@ -260,6 +258,7 @@ private fun MenuControllerContent(
 
     val navFocusRequester = remember { FocusRequester() }
     val subFocusRequester = remember { FocusRequester() }
+    val rightFirstFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
         delay(100)
@@ -834,10 +833,21 @@ private fun MenuControllerContent(
     Surface(
         modifier =
             Modifier
-                .padding(end = 26.dp, top = 16.dp, bottom = 16.dp)
+                .padding(end = 28.dp, top = 28.dp, bottom = 28.dp)
                 .width(PanelWidth)
-                .heightIn(max = PanelMaxHeight),
-        shape = RoundedCornerShape(22.dp),
+                .fillMaxHeight()
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyUp &&
+                        event.key == Key.Back &&
+                        subPage != null
+                    ) {
+                        subPage = null
+                        true
+                    } else {
+                        false
+                    }
+                },
+        shape = RoundedCornerShape(24.dp),
         colors =
             SurfaceDefaults.colors(
                 containerColor = PanelColor,
@@ -860,25 +870,25 @@ private fun MenuControllerContent(
                 Column(
                     modifier =
                         Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .fillMaxSize()
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
                 ) {
                     Text(
                         text = currentPage.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleLarge,
                         color = ItemTextColor,
                         fontWeight = FontWeight.Bold,
                     )
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(14.dp))
 
                     Column(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = ContentMaxHeight - 34.dp)
+                                .weight(1f)
                                 .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (options.isEmpty()) {
                             Text(
@@ -905,15 +915,18 @@ private fun MenuControllerContent(
                 }
             } else {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Column(
                         modifier =
                             Modifier
-                                .width(108.dp)
-                                .heightIn(max = ContentMaxHeight)
+                                .width(118.dp)
+                                .fillMaxHeight()
                                 .verticalScroll(rememberScrollState())
                                 .onPreviewKeyEvent { event ->
                                     if (event.type == KeyEventType.KeyUp) {
@@ -924,9 +937,14 @@ private fun MenuControllerContent(
                                         }
                                         return@onPreviewKeyEvent true
                                     }
+                                    if (event.key == Key.DirectionRight) {
+                                        focusState = MenuFocusState.Menu
+                                        runCatching { rightFirstFocusRequester.requestFocus() }
+                                        return@onPreviewKeyEvent true
+                                    }
                                     false
                                 },
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         NavCategory.entries.forEachIndexed { index, category ->
                             val selected = selectedCategory == category
@@ -934,7 +952,7 @@ private fun MenuControllerContent(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
-                                        .height(34.dp)
+                                        .height(44.dp)
                                         .then(
                                             if (index == 0) {
                                                 Modifier.focusRequester(navFocusRequester)
@@ -952,15 +970,19 @@ private fun MenuControllerContent(
                                             onClick = {
                                                 selectedCategory = category
                                                 focusState = MenuFocusState.Menu
+                                                runCatching {
+                                                    rightFirstFocusRequester.requestFocus()
+                                                }
                                             },
                                         ),
                                 onClick = {
                                     selectedCategory = category
                                     focusState = MenuFocusState.Menu
+                                    runCatching { rightFirstFocusRequester.requestFocus() }
                                 },
                                 shape =
                                     ClickableSurfaceDefaults.shape(
-                                        shape = RoundedCornerShape(17.dp),
+                                        shape = RoundedCornerShape(22.dp),
                                     ),
                                 colors =
                                     ClickableSurfaceDefaults.colors(
@@ -980,7 +1002,7 @@ private fun MenuControllerContent(
                                 ) {
                                     Text(
                                         text = category.title,
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.titleMedium,
                                         fontWeight =
                                             if (selected) FontWeight.Bold else FontWeight.Normal,
                                         maxLines = 1,
@@ -994,12 +1016,20 @@ private fun MenuControllerContent(
                         modifier =
                             Modifier
                                 .weight(1f)
-                                .heightIn(max = ContentMaxHeight)
+                                .fillMaxHeight()
                                 .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        settings.forEach { spec ->
+                        settings.forEachIndexed { index, spec ->
                             SettingRow(
+                                modifier =
+                                    Modifier.then(
+                                        if (index == 0) {
+                                            Modifier.focusRequester(rightFirstFocusRequester)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
                                 spec = spec,
                                 focusedKey = focusedKey,
                                 onFocused = { focusedKey = it },
@@ -1018,11 +1048,9 @@ private fun SubOptionRow(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier =
-            modifier
-                .fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         onClick = option.onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(8.dp)),
+        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor =
@@ -1037,19 +1065,19 @@ private fun SubOptionRow(
             ),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = if (option.selected) "✓" else "  ",
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = ItemTextColor,
-                modifier = Modifier.width(22.dp),
+                modifier = Modifier.width(24.dp),
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = option.label,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = ItemTextColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1063,12 +1091,13 @@ private fun SettingRow(
     spec: SettingSpec,
     focusedKey: String?,
     onFocused: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val focused = focusedKey == spec.key
 
     Surface(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .onFocusChanged { if (it.isFocused) onFocused(spec.key) }
                 .onPreviewKeyEvent { event ->
@@ -1098,7 +1127,7 @@ private fun SettingRow(
                 }
                 .touchClickable(onClick = spec.onClick),
         onClick = spec.onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(8.dp)),
+        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor =
@@ -1113,20 +1142,20 @@ private fun SettingRow(
             ),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = spec.title,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     color = ItemTextColor,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!spec.subtitle.isNullOrBlank()) {
-                    Spacer(Modifier.height(1.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = spec.subtitle,
                         style = MaterialTheme.typography.bodySmall,
@@ -1137,20 +1166,20 @@ private fun SettingRow(
                 }
             }
 
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(12.dp))
 
             Text(
                 text = spec.value,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.titleMedium,
                 color = ItemValueColor,
                 maxLines = 1,
             )
 
             if (spec.showArrow) {
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = "›",
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.titleLarge,
                     color = ItemValueColor,
                 )
             }
