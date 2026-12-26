@@ -249,7 +249,6 @@ class CommentViewModel
                                 conn.disconnect()
                             }
                         }.getOrElse {
-                            // 接口失败时兜底常用文字表情，面板不会空
                             listOf(
                                 "[doge]", "[微笑]", "[喜极而泣]", "[笑哭]", "[捂脸]", "[妙啊]",
                                 "[打call]", "[吃瓜]", "[星星眼]", "[脱单doge]", "[害羞]", "[点赞]",
@@ -513,15 +512,18 @@ class CommentViewModel
             var sessData: String? = null
             var biliJct: String? = null
             val visited = IdentityHashMap<Any, Boolean>()
-            val queue = ArrayDeque<Pair<Any, String>>()
+            val queue = ArrayDeque<Pair<Any?, String?>>()
             queue.add(root to "commentRepository")
             var steps = 0
             while (queue.isNotEmpty() && steps < 200) {
                 steps++
-                val (obj, path) = queue.removeFirst()
+                val pair = queue.removeFirst()
+                val obj = pair.first
+                val pathStr = pair.second.orEmpty()
+                if (obj == null) continue
                 if (visited.put(obj, true) != null) continue
 
-                val lowerPath = path.lowercase()
+                val lowerPath = pathStr.lowercase()
                 if (obj is String) {
                     if (obj.isNotBlank()) {
                         if (sessData == null && (lowerPath.contains("sessdata") || lowerPath.contains("sess_data"))) {
@@ -543,13 +545,13 @@ class CommentViewModel
                 }
 
                 if (obj is StateFlow<*>) {
-                    runCatching { obj.value }.getOrNull()?.let { queue.add(it to "$path.value") }
+                    runCatching { obj.value }.getOrNull()?.let { queue.add(it to "$pathStr.value") }
                     continue
                 }
 
                 if (obj is Collection<*>) {
                     obj.forEachIndexed { index, item ->
-                        if (item != null) queue.add(item to "$path[$index]")
+                        if (item != null) queue.add(item to "$pathStr[$index]")
                     }
                     continue
                 }
@@ -564,7 +566,7 @@ class CommentViewModel
                                 biliJct = v
                             }
                         }
-                        if (v != null) queue.add(v to "$path.$keyStr")
+                        if (v != null) queue.add(v to "$pathStr.$keyStr")
                     }
                     continue
                 }
@@ -594,7 +596,7 @@ class CommentViewModel
                             cookieJar?.javaClass
                                 ?.getMethod("loadForRequest", httpUrlCls)
                                 ?.invoke(cookieJar, url) as? Collection<*>
-                        cookies?.forEach { queue.add(it to "$path.cookieJar") }
+                        cookies?.forEach { queue.add(it to "$pathStr.cookieJar") }
                     }
                     continue
                 }
@@ -625,14 +627,14 @@ class CommentViewModel
                                     res !is Boolean &&
                                     !res.javaClass.isPrimitive
                                 ) {
-                                    queue.add(res to "$path.${m.name}()")
+                                    queue.add(res to "$pathStr.${m.name}()")
                                 }
                             }
                         }
                     }
                 }
 
-                val depth = path.count { it == '.' }
+                val depth = pathStr.count { it == '.' }
                 if (depth < 5) {
                     runCatching {
                         var current: Class<*>? = obj.javaClass
@@ -660,13 +662,13 @@ class CommentViewModel
                                         ) {
                                             biliJct = value
                                         }
-                                        parseCookieString(value, "$path.$fName")?.let { (s, j) ->
+                                        parseCookieString(value, "$pathStr.$fName")?.let { (s, j) ->
                                             if (sessData == null) sessData = s
                                             if (biliJct == null) biliJct = j
                                         }
                                     }
                                 } else if (!value.javaClass.isPrimitive && value !is Number && value !is Boolean) {
-                                    queue.add(value to "$path.$fName")
+                                    queue.add(value to "$pathStr.$fName")
                                 }
                             }
                             current = current.superclass
