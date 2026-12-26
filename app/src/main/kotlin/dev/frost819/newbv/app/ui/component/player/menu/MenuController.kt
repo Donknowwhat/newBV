@@ -5,22 +5,25 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,14 +32,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
@@ -48,7 +51,6 @@ import dev.frost819.newbv.app.ui.state.player.PlayerUiState
 import dev.frost819.newbv.app.viewmodel.player.LocalMenuFocusStateData
 import dev.frost819.newbv.app.viewmodel.player.MenuFocusState
 import dev.frost819.newbv.app.viewmodel.player.MenuFocusStateData
-import dev.frost819.newbv.app.viewmodel.player.VideoPlayerMenuNavItem
 import dev.frost819.newbv.biliapi.entity.video.Subtitle
 import dev.frost819.newbv.biliapi.entity.video.SubtitleAiStatus
 import dev.frost819.newbv.biliapi.entity.video.SubtitleAiType
@@ -58,6 +60,47 @@ import dev.frost819.newbv.data.datastore.Audio
 import dev.frost819.newbv.data.datastore.DanmakuType
 import dev.frost819.newbv.data.datastore.VideoCodec
 import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.round
+
+private val PanelColor = Color(0xFF1B2633).copy(alpha = 0.94f)
+private val NavSelectedColor = Color(0xFFC8ECFA)
+private val NavSelectedTextColor = Color(0xFF172431)
+private val NavTextColor = Color(0xFFD7E1EA)
+private val ItemTextColor = Color(0xFFF0F5FA)
+private val ItemSubTextColor = Color(0xFFA5B2BF)
+private val ItemValueColor = Color(0xFFD6E1EB)
+private val ItemFocusColor = Color(0xFF1C6E99)
+
+private enum class NavCategory(val title: String) {
+    Picture("画面"),
+    PlaySpeed("倍速"),
+    Audio("声音"),
+    Danmaku("弹幕"),
+    Subtitle("字幕"),
+    Other("其他"),
+}
+
+private data class SettingSpec(
+    val key: String,
+    val title: String,
+    val subtitle: String? = null,
+    val value: String = "",
+    val showArrow: Boolean = false,
+    val selected: Boolean = false,
+    val onClick: () -> Unit = {},
+)
+
+private fun <T> List<T>.nextAfter(current: T?): T? {
+    if (isEmpty()) return null
+    val idx = indexOf(current)
+    return this[((idx + 1) % size + size) % size]
+}
+
+private fun nextFloat(current: Float, steps: List<Float>): Float {
+    val idx = steps.indexOfFirst { abs(it - current) < 0.03f }
+    return steps[((idx + 1) % steps.size + steps.size) % steps.size]
+}
 
 @Composable
 @Suppress("LongParameterList")
@@ -144,71 +187,459 @@ private fun MenuControllerContent(
     onSubtitleBackgroundOpacityChange: (Float) -> Unit,
     onSubtitleBottomPadding: (Int) -> Unit,
 ) {
-    var selectedNavItem by remember { mutableStateOf(VideoPlayerMenuNavItem.entries.first()) }
+    var selectedCategory by remember { mutableStateOf(NavCategory.Picture) }
     var focusState by remember { mutableStateOf(MenuFocusState.MenuNav) }
+    var focusedKey by remember { mutableStateOf<String?>(null) }
+    var rotation by remember { mutableIntStateOf(0) }
+    var mirrored by remember { mutableStateOf(false) }
+    var debugEnabled by remember { mutableStateOf(false) }
+
     val navFocusRequester = remember { FocusRequester() }
-    val baseDensity = LocalDensity.current
 
     LaunchedEffect(Unit) {
         delay(100)
         runCatching { navFocusRequester.requestFocus() }
     }
 
+    val settings: List<SettingSpec> =
+        when (selectedCategory) {
+            NavCategory.Picture -> {
+                val qualityIds = uiState.availableQuality.keys.toList()
+                val currentQualityId = uiState.mediaProfileState.qualityId
+                val qualityText =
+                    uiState.availableQuality[currentQualityId] ?: currentQualityId.toString()
+                val codecText = uiState.mediaProfileState.videoCodec.toString()
+                val aspectText = uiState.aspectRatio.toString()
+
+                buildList {
+                    add(
+                        SettingSpec(
+                            key = "aspect",
+                            title = "画面比例",
+                            value = aspectText,
+                            showArrow = true,
+                            onClick = {
+                                VideoAspectRatio.entries.nextAfter(uiState.aspectRatio)?.let(
+                                    onAspectRatioChange,
+                                )
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "quality",
+                            title = "分辨率",
+                            value = qualityText,
+                            showArrow = true,
+                            onClick = {
+                                qualityIds.nextAfter(currentQualityId)?.let(onResolutionChange)
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "codec",
+                            title = "编码",
+                            value = codecText,
+                            showArrow = true,
+                            onClick = {
+                                uiState.availableVideoCodec.nextAfter(
+                                    uiState.mediaProfileState.videoCodec,
+                                )?.let(onCodecChange)
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "rotation",
+                            title = "旋转",
+                            subtitle = "旋转和镜像只用于这次播放（需底层支持）",
+                            value = "${rotation}°",
+                            onClick = { rotation = (rotation + 90) % 360 },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "mirror",
+                            title = "镜像翻转",
+                            value = if (mirrored) "开启" else "关闭",
+                            onClick = { mirrored = !mirrored },
+                        ),
+                    )
+                }
+            }
+
+            NavCategory.PlaySpeed -> {
+                val speed = uiState.playSpeed
+                val speedText = "${round(speed * 100f) / 100f}x"
+
+                buildList {
+                    add(
+                        SettingSpec(
+                            key = "speed_fine",
+                            title = "微调",
+                            subtitle = "每按一下 0.05，长按连续改；确认键回到 1.0x",
+                            value = "－  $speedText  ＋",
+                            onClick = {
+                                val next =
+                                    if (speed >= 3.0f) {
+                                        0.5f
+                                    } else {
+                                        (speed + 0.05f).coerceAtMost(3.0f)
+                                    }
+                                onPlaySpeedChange(next)
+                            },
+                        ),
+                    )
+
+                    listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 3.0f).forEach { item ->
+                        val selected = abs(speed - item) < 0.03f
+                        add(
+                            SettingSpec(
+                                key = "speed_$item",
+                                title = "${item}x",
+                                subtitle = if (selected) "只用于这次播放" else null,
+                                selected = selected,
+                                onClick = { onPlaySpeedChange(item) },
+                            ),
+                        )
+                    }
+
+                    add(
+                        SettingSpec(
+                            key = "speed_reset",
+                            title = "恢复默认常用",
+                            onClick = { onPlaySpeedChange(1f) },
+                        ),
+                    )
+                }
+            }
+
+            NavCategory.Audio -> {
+                val currentAudio = uiState.mediaProfileState.audio
+                buildList {
+                    add(
+                        SettingSpec(
+                            key = "audio_track",
+                            title = "音轨",
+                            subtitle = "切换当前视频音轨",
+                            value = currentAudio.toString(),
+                            showArrow = true,
+                            onClick = {
+                                uiState.availableAudio.nextAfter(currentAudio)?.let(onAudioChange)
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "audio_tip",
+                            title = "音量均衡 / 音量增益 / 睡眠定时",
+                            subtitle = "当前 newBV 播放器状态暂未提供这些底层字段",
+                            value = "暂未启用",
+                        ),
+                    )
+                }
+            }
+
+            NavCategory.Danmaku -> {
+                val danmakuOn = uiState.danmakuState.enabledTypes.isNotEmpty()
+                val areaSteps = listOf(0.25f, 0.5f, 0.75f, 1f)
+                val scaleSteps = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+                val opacitySteps = listOf(0.2f, 0.4f, 0.6f, 0.8f, 1f)
+                val speedSteps = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f)
+
+                buildList {
+                    add(
+                        SettingSpec(
+                            key = "danmaku_switch",
+                            title = "显示弹幕",
+                            value = if (danmakuOn) "开启" else "关闭",
+                            onClick = {
+                                if (danmakuOn) {
+                                    onDanmakuSwitchChange(emptyList())
+                                } else {
+                                    onDanmakuSwitchChange(DanmakuType.entries.toList())
+                                }
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "danmaku_area",
+                            title = "显示区域",
+                            value = "${(uiState.danmakuState.area * 100).toInt()}%",
+                            showArrow = true,
+                            onClick = {
+                                onDanmakuAreaChange(nextFloat(uiState.danmakuState.area, areaSteps))
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "danmaku_size",
+                            title = "字号",
+                            value = "${(uiState.danmakuState.scale * 100).toInt()}%",
+                            showArrow = true,
+                            onClick = {
+                                onDanmakuSizeChange(nextFloat(uiState.danmakuState.scale, scaleSteps))
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "danmaku_opacity",
+                            title = "不透明度",
+                            value = "${(uiState.danmakuState.opacity * 100).toInt()}%",
+                            showArrow = true,
+                            onClick = {
+                                onDanmakuOpacityChange(
+                                    nextFloat(uiState.danmakuState.opacity, opacitySteps),
+                                )
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "danmaku_speed",
+                            title = "弹幕速度",
+                            value = "${uiState.danmakuState.speedFactor}x",
+                            showArrow = true,
+                            onClick = {
+                                onDanmakuSpeedFactorChange(
+                                    nextFloat(uiState.danmakuState.speedFactor, speedSteps),
+                                )
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "danmaku_mask",
+                            title = "弹幕蒙版",
+                            value = if (uiState.danmakuState.maskEnabled) "开启" else "关闭",
+                            onClick = { onDanmakuMaskChange(!uiState.danmakuState.maskEnabled) },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "danmaku_block_colorful",
+                            title = "屏蔽彩色弹幕",
+                            value =
+                                if (uiState.danmakuState.blockColorfulEnabled) "开启" else "关闭",
+                            onClick = {
+                                onDanmakuBlockColorfulEnabledChange(
+                                    !uiState.danmakuState.blockColorfulEnabled,
+                                )
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "danmaku_block_repeat",
+                            title = "合并重复弹幕",
+                            subtitle = "同样的弹幕只显示一次",
+                            value =
+                                if (uiState.danmakuState.blockRepeatEnabled) "开启" else "关闭",
+                            onClick = {
+                                onDanmakuBlockRepeatEnabledChange(
+                                    !uiState.danmakuState.blockRepeatEnabled,
+                                )
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "danmaku_user_filter",
+                            title = "用户规则屏蔽",
+                            subtitle = "已配置 ${uiState.danmakuState.userFilterRuleCount} 条规则",
+                            value =
+                                if (uiState.danmakuState.blockByUserFilterEnabled) "开启" else "关闭",
+                            onClick = {
+                                onDanmakuBlockByUserFilterEnabledChange(
+                                    !uiState.danmakuState.blockByUserFilterEnabled,
+                                )
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "danmaku_ai_level",
+                            title = "AI 云屏蔽等级",
+                            value = uiState.danmakuState.aiCloudLevel.toString(),
+                            showArrow = true,
+                            onClick = {
+                                onDanmakuAiCloudLevelChange(
+                                    (uiState.danmakuState.aiCloudLevel + 1) % 4,
+                                )
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "danmaku_tip",
+                            title = "粗体 / 行高 / 密度",
+                            subtitle = "当前 newBV 弹幕状态暂未提供这些字段",
+                            value = "暂未启用",
+                        ),
+                    )
+                }
+            }
+
+            NavCategory.Subtitle -> {
+                val offSubtitle =
+                    Subtitle(
+                        id = -1,
+                        lang = "",
+                        langDoc = "关闭",
+                        url = "",
+                        type = SubtitleType.CC,
+                        aiType = SubtitleAiType.Normal,
+                        aiStatus = SubtitleAiStatus.None,
+                    )
+                val tracks = listOf(offSubtitle) + uiState.subtitleList
+                val currentTrack =
+                    tracks.firstOrNull { it.id.toLong() == uiState.subtitleId } ?: offSubtitle
+                val currentName =
+                    if (uiState.subtitleId == -1L) {
+                        "关闭"
+                    } else {
+                        currentTrack.langDoc.ifBlank { currentTrack.lang }.ifBlank { "关闭" }
+                    }
+                val sizeSteps = listOf(24, 32, 40, 48, 56, 64)
+                val paddingSteps = listOf(0, 10, 20, 30, 40)
+
+                buildList {
+                    add(
+                        SettingSpec(
+                            key = "subtitle_track",
+                            title = "字幕轨道",
+                            value = currentName,
+                            showArrow = true,
+                            onClick = {
+                                tracks.nextAfter(currentTrack)?.let(onSubtitleChange)
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "subtitle_size",
+                            title = "样式 / 字号",
+                            value = "${uiState.subtitleState.fontSize}",
+                            showArrow = true,
+                            onClick = {
+                                sizeSteps.nextAfter(uiState.subtitleState.fontSize)?.let(
+                                    onSubtitleSizeChange,
+                                )
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "subtitle_opacity",
+                            title = "背景不透明度",
+                            value = "${(uiState.subtitleState.opacity * 100).toInt()}%",
+                            showArrow = true,
+                            onClick = {
+                                onSubtitleBackgroundOpacityChange(
+                                    nextFloat(
+                                        uiState.subtitleState.opacity,
+                                        listOf(0.2f, 0.4f, 0.6f, 0.8f, 1f),
+                                    ),
+                                )
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "subtitle_padding",
+                            title = "底部间距",
+                            value = "${uiState.subtitleState.bottomPadding}",
+                            showArrow = true,
+                            onClick = {
+                                paddingSteps.nextAfter(uiState.subtitleState.bottomPadding)?.let(
+                                    onSubtitleBottomPadding,
+                                )
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "subtitle_tip",
+                            title = "时间偏移 / 本地字幕",
+                            subtitle = "当前 newBV 字幕模块暂未提供这些功能",
+                            value = "暂未启用",
+                        ),
+                    )
+                }
+            }
+
+            NavCategory.Other -> {
+                buildList {
+                    add(
+                        SettingSpec(
+                            key = "play_mode",
+                            title = "播放模式",
+                            value = if (uiState.isLooping) "单集循环" else "顺序播放",
+                            showArrow = false,
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "debug_info",
+                            title = "调试信息",
+                            value = if (debugEnabled) "开启" else "关闭",
+                            onClick = { debugEnabled = !debugEnabled },
+                        ),
+                    )
+                }
+            }
+        }
+
     Surface(
         modifier =
             Modifier
-                .padding(end = 18.dp, top = 16.dp, bottom = 16.dp)
-                .heightIn(max = 280.dp)
-                .widthIn(max = 360.dp),
-        shape = RoundedCornerShape(18.dp),
+                .padding(end = 24.dp, top = 24.dp, bottom = 24.dp)
+                .width(470.dp)
+                .fillMaxHeight(0.88f),
+        shape = RoundedCornerShape(24.dp),
         colors =
             SurfaceDefaults.colors(
-                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                containerColor = PanelColor,
+                contentColor = ItemTextColor,
             ),
     ) {
         CompositionLocalProvider(
             LocalMenuFocusStateData provides MenuFocusStateData(focusState = focusState),
-            LocalDensity provides
-                Density(
-                    density = baseDensity.density * 0.76f,
-                    fontScale = baseDensity.fontScale * 0.76f,
-                ),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 LazyColumn(
                     modifier =
                         Modifier
-                            .width(108.dp)
-                            .heightIn(max = 250.dp)
+                            .width(112.dp)
+                            .fillMaxHeight()
                             .onPreviewKeyEvent { event ->
                                 if (event.type == KeyEventType.KeyUp) {
-                                    if (listOf(Key.Enter, Key.DirectionCenter).contains(event.key)) {
+                                    if (event.key == Key.Enter ||
+                                        event.key == Key.DirectionCenter
+                                    ) {
                                         return@onPreviewKeyEvent false
                                     }
                                     return@onPreviewKeyEvent true
                                 }
-                                if (event.key == Key.DirectionRight) {
-                                    focusState = MenuFocusState.Menu
-                                }
                                 false
                             },
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                    contentPadding = PaddingValues(vertical = 8.dp),
                 ) {
-                    itemsIndexed(
-                        items = VideoPlayerMenuNavItem.entries,
-                        key = { _, item -> item.name },
-                    ) { index, item ->
-                        val selected = selectedNavItem == item
+                    itemsIndexed(NavCategory.entries) { index, category ->
+                        val selected = selectedCategory == category
                         Surface(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .height(34.dp)
+                                    .height(44.dp)
                                     .then(
                                         if (index == 0) {
                                             Modifier.focusRequester(navFocusRequester)
@@ -218,35 +649,25 @@ private fun MenuControllerContent(
                                     )
                                     .onFocusChanged {
                                         if (it.hasFocus) {
-                                            selectedNavItem = item
+                                            selectedCategory = category
                                             focusState = MenuFocusState.MenuNav
                                         }
                                     }
-                                    .touchClickable(
-                                        onClick = {
-                                            selectedNavItem = item
-                                            focusState = MenuFocusState.Menu
-                                        },
-                                    ),
+                                    .touchClickable {
+                                        selectedCategory = category
+                                        focusState = MenuFocusState.Menu
+                                    },
                             onClick = {
-                                selectedNavItem = item
+                                selectedCategory = category
                                 focusState = MenuFocusState.Menu
                             },
-                            shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(17.dp)),
+                            shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(22.dp)),
                             colors =
                                 ClickableSurfaceDefaults.colors(
                                     containerColor =
-                                        if (selected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
-                                        },
+                                        if (selected) NavSelectedColor else Color.Transparent,
                                     contentColor =
-                                        if (selected) {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
+                                        if (selected) NavSelectedTextColor else NavTextColor,
                                 ),
                         ) {
                             Box(
@@ -254,8 +675,8 @@ private fun MenuControllerContent(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = item.displayName,
-                                    style = MaterialTheme.typography.labelLarge,
+                                    text = category.title,
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1,
                                 )
@@ -264,41 +685,20 @@ private fun MenuControllerContent(
                     }
                 }
 
-                Box(
-                    modifier =
-                        Modifier
-                            .widthIn(max = 250.dp)
-                            .heightIn(max = 250.dp),
-                    contentAlignment = Alignment.Center,
+                Spacer(Modifier.width(14.dp))
+
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(vertical = 8.dp),
                 ) {
-                    MenuList(
-                        uiState = uiState,
-                        selectedNavMenu = selectedNavItem,
-                        onResolutionChange = onResolutionChange,
-                        onCodecChange = onCodecChange,
-                        onPlaySpeedChange = onPlaySpeedChange,
-                        onAspectRatioChange = onAspectRatioChange,
-                        onAudioChange = onAudioChange,
-                        onDanmakuSwitchChange = onDanmakuSwitchChange,
-                        onDanmakuSizeChange = onDanmakuSizeChange,
-                        onDanmakuOpacityChange = onDanmakuOpacityChange,
-                        onDanmakuSpeedFactorChange = onDanmakuSpeedFactorChange,
-                        onDanmakuAreaChange = onDanmakuAreaChange,
-                        onDanmakuMaskChange = onDanmakuMaskChange,
-                        onDanmakuBlockColorfulEnabledChange = onDanmakuBlockColorfulEnabledChange,
-                        onDanmakuBlockRepeatEnabledChange = onDanmakuBlockRepeatEnabledChange,
-                        onDanmakuBlockByUserFilterEnabledChange = onDanmakuBlockByUserFilterEnabledChange,
-                        onDanmakuAiCloudLevelChange = onDanmakuAiCloudLevelChange,
-                        onFocusStateChange = { state ->
-                            if (state != MenuFocusState.MenuNav) {
-                                focusState = state
-                            }
-                        },
-                        onSubtitleChange = onSubtitleChange,
-                        onSubtitleSizeChange = onSubtitleSizeChange,
-                        onSubtitleBackgroundOpacityChange = onSubtitleBackgroundOpacityChange,
-                        onSubtitleBottomPadding = onSubtitleBottomPadding,
-                    )
+                    items(settings, key = { it.key }) { spec ->
+                        SettingRow(
+                            spec = spec,
+                            focusedKey = focusedKey,
+                            onFocused = { focusedKey = it },
+                        )
+                    }
                 }
             }
         }
@@ -306,122 +706,72 @@ private fun MenuControllerContent(
 }
 
 @Composable
-@Suppress("LongParameterList")
-private fun MenuList(
-    uiState: PlayerUiState,
-    selectedNavMenu: VideoPlayerMenuNavItem,
-    onResolutionChange: (Int) -> Unit,
-    onCodecChange: (VideoCodec) -> Unit,
-    onAspectRatioChange: (VideoAspectRatio) -> Unit,
-    onPlaySpeedChange: (Float) -> Unit,
-    onAudioChange: (Audio) -> Unit,
-    onDanmakuSwitchChange: (List<DanmakuType>) -> Unit,
-    onDanmakuSizeChange: (Float) -> Unit,
-    onDanmakuOpacityChange: (Float) -> Unit,
-    onDanmakuSpeedFactorChange: (Float) -> Unit,
-    onDanmakuAreaChange: (Float) -> Unit,
-    onDanmakuMaskChange: (Boolean) -> Unit,
-    onDanmakuBlockColorfulEnabledChange: (Boolean) -> Unit,
-    onDanmakuBlockRepeatEnabledChange: (Boolean) -> Unit,
-    onDanmakuBlockByUserFilterEnabledChange: (Boolean) -> Unit,
-    onDanmakuAiCloudLevelChange: (Int) -> Unit,
-    onFocusStateChange: (MenuFocusState) -> Unit,
-    onSubtitleChange: (Subtitle) -> Unit,
-    onSubtitleSizeChange: (Int) -> Unit,
-    onSubtitleBackgroundOpacityChange: (Float) -> Unit,
-    onSubtitleBottomPadding: (Int) -> Unit,
+private fun SettingRow(
+    spec: SettingSpec,
+    focusedKey: String?,
+    onFocused: (String) -> Unit,
 ) {
-    Box(contentAlignment = Alignment.Center) {
-        when (selectedNavMenu) {
-            VideoPlayerMenuNavItem.Picture ->
-                PictureMenuList(
-                    availableQualityIds = uiState.availableQuality.keys.toList(),
-                    availableAudio = uiState.availableAudio,
-                    availableVideoCodec = uiState.availableVideoCodec,
-                    currentResolution = uiState.mediaProfileState.qualityId,
-                    currentVideoCodec = uiState.mediaProfileState.videoCodec,
-                    currentVideoAspectRatio = uiState.aspectRatio,
-                    currentAudio = uiState.mediaProfileState.audio,
-                    onResolutionChange = onResolutionChange,
-                    onCodecChange = onCodecChange,
-                    onAspectRatioChange = onAspectRatioChange,
-                    onAudioChange = onAudioChange,
-                    onFocusStateChange = onFocusStateChange,
-                )
+    val focused = focusedKey == spec.key
 
-            VideoPlayerMenuNavItem.PlaySpeed ->
-                PlaySpeedMenuList(
-                    currentSelectedPlaySpeedItem = PlaySpeedItem.fromSpeed(uiState.playSpeed),
-                    onPlaySpeedChange = onPlaySpeedChange,
-                    onFocusStateChange = onFocusStateChange,
+    Surface(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .onFocusChanged { if (it.isFocused) onFocused(spec.key) }
+                .touchClickable(onClick = spec.onClick),
+        onClick = spec.onClick,
+        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(10.dp)),
+        colors =
+            ClickableSurfaceDefaults.colors(
+                containerColor =
+                    when {
+                        focused -> ItemFocusColor
+                        spec.selected -> ItemFocusColor.copy(alpha = 0.55f)
+                        else -> Color.Transparent
+                    },
+                contentColor = ItemTextColor,
+            ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = spec.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ItemTextColor,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-
-            VideoPlayerMenuNavItem.Danmaku -> {
-                val dataTypes =
-                    uiState.danmakuState.enabledTypes.mapNotNull { entity ->
-                        runCatching {
-                            dev.frost819.newbv.data.datastore.DanmakuType.entries[entity.ordinal]
-                        }.getOrNull()
-                    }
-                DanmakuMenuList(
-                    currentEnabledTypes = dataTypes,
-                    currentScale = uiState.danmakuState.scale,
-                    currentOpacity = uiState.danmakuState.opacity,
-                    currentSpeedFactor = uiState.danmakuState.speedFactor,
-                    currentArea = uiState.danmakuState.area,
-                    currentMaskEnabled = uiState.danmakuState.maskEnabled,
-                    onDanmakuSwitchChange = onDanmakuSwitchChange,
-                    onDanmakuSizeChange = onDanmakuSizeChange,
-                    onDanmakuOpacityChange = onDanmakuOpacityChange,
-                    onDanmakuSpeedFactorChange = onDanmakuSpeedFactorChange,
-                    onDanmakuAreaChange = onDanmakuAreaChange,
-                    onFocusStateChange = onFocusStateChange,
-                    onDanmakuMaskChange = onDanmakuMaskChange,
-                )
+                if (!spec.subtitle.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = spec.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ItemSubTextColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
-            VideoPlayerMenuNavItem.DanmakuFilter ->
-                DanmakuFilterMenuList(
-                    currentBlockColorfulEnabled = uiState.danmakuState.blockColorfulEnabled,
-                    currentBlockRepeatEnabled = uiState.danmakuState.blockRepeatEnabled,
-                    currentBlockByUserFilterEnabled = uiState.danmakuState.blockByUserFilterEnabled,
-                    currentAiCloudLevel = uiState.danmakuState.aiCloudLevel,
-                    userFilterRuleCount = uiState.danmakuState.userFilterRuleCount,
-                    onDanmakuBlockColorfulEnabledChange = onDanmakuBlockColorfulEnabledChange,
-                    onDanmakuBlockRepeatEnabledChange = onDanmakuBlockRepeatEnabledChange,
-                    onDanmakuBlockByUserFilterEnabledChange = onDanmakuBlockByUserFilterEnabledChange,
-                    onDanmakuAiCloudLevelChange = onDanmakuAiCloudLevelChange,
-                    onFocusStateChange = onFocusStateChange,
-                )
+            Spacer(Modifier.width(14.dp))
 
-            VideoPlayerMenuNavItem.ClosedCaption -> {
-                val subtitleTracks =
-                    buildList {
-                        add(
-                            Subtitle(
-                                id = -1,
-                                lang = "",
-                                langDoc = "关闭",
-                                url = "",
-                                type = SubtitleType.CC,
-                                aiType = SubtitleAiType.Normal,
-                                aiStatus = SubtitleAiStatus.None,
-                            ),
-                        )
-                        addAll(uiState.subtitleList)
-                        sortBy { it.id }
-                    }
-                ClosedCaptionMenuList(
-                    currentSubtitleId = uiState.subtitleId,
-                    availableSubtitleTracks = subtitleTracks,
-                    currentFontSize = uiState.subtitleState.fontSize,
-                    currentOpacity = uiState.subtitleState.opacity,
-                    currentPadding = uiState.subtitleState.bottomPadding,
-                    onSubtitleChange = onSubtitleChange,
-                    onSubtitleSizeChange = onSubtitleSizeChange,
-                    onSubtitleBackgroundOpacityChange = onSubtitleBackgroundOpacityChange,
-                    onSubtitleBottomPadding = onSubtitleBottomPadding,
-                    onFocusStateChange = onFocusStateChange,
+            Text(
+                text = spec.value,
+                style = MaterialTheme.typography.titleMedium,
+                color = ItemValueColor,
+                maxLines = 1,
+            )
+
+            if (spec.showArrow) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "›",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = ItemValueColor,
                 )
             }
         }
