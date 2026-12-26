@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -102,6 +103,7 @@ fun VideoPlayerController(
     var showMenuController by remember { mutableStateOf(false) }
     var showInfoSeekController by remember { mutableStateOf(false) }
     var showRelatedVideosController by remember { mutableStateOf(false) }
+
     val showClickableControllers by remember {
         derivedStateOf {
             showListController ||
@@ -110,6 +112,8 @@ fun VideoPlayerController(
                 showRelatedVideosController
         }
     }
+
+    val menuReservedEndWidth = if (showMenuController) 458.dp else 0.dp
 
     var goTime by remember { mutableLongStateOf(0L) }
     var isSeeking by remember { mutableStateOf(false) }
@@ -393,7 +397,8 @@ fun VideoPlayerController(
                             onDoubleTap = { onPlay() },
                             onSeekDelta = { deltaMs ->
                                 if (!isSeeking) goTime = seekerState.value.currentTime
-                                goTime = (goTime + deltaMs).coerceIn(0L, seekerState.value.totalDuration)
+                                goTime =
+                                    (goTime + deltaMs).coerceIn(0L, seekerState.value.totalDuration)
                                 isSeeking = true
                                 showInfoSeekController = true
                                 startSeekCountdown()
@@ -402,7 +407,8 @@ fun VideoPlayerController(
                             onBrightnessChange = { deltaY ->
                                 val activity = context as? android.app.Activity
                                 if (activity != null) {
-                                    currentBrightness = adjustBrightness(activity, deltaY, currentBrightness)
+                                    currentBrightness =
+                                        adjustBrightness(activity, deltaY, currentBrightness)
                                     gestureTipState.value =
                                         GestureTipState(
                                             isActive = true,
@@ -430,203 +436,210 @@ fun VideoPlayerController(
                     gestureTipState = gestureTipState,
                 ),
     ) {
-        BVTheme(
-            themeMode = ThemeMode.Dark,
-            density = LocalDensity.current.density,
-            surfaceColor = Color.Black,
+        CompositionLocalProvider(
+            LocalMenuReservedEndWidth provides menuReservedEndWidth,
         ) {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            rotationZ = videoRotation.toFloat()
-                            scaleX = if (videoMirrored) -1f else 1f
-                        },
+            BVTheme(
+                themeMode = ThemeMode.Dark,
+                density = LocalDensity.current.density,
+                surfaceColor = Color.Black,
             ) {
-                content()
-            }
-
-            if (showPlayerDebugInfo) {
                 Box(
                     modifier =
                         Modifier
-                            .align(Alignment.TopStart)
-                            .padding(8.dp)
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(Color.Black.copy(alpha = 0.5f)),
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                rotationZ = videoRotation.toFloat()
+                                scaleX = if (videoMirrored) -1f else 1f
+                            },
                 ) {
-                    Text(
-                        modifier = Modifier.padding(8.dp),
-                        text = seekerState.value.debugInfo,
-                        color = Color.White,
-                        style = MaterialTheme.typography.bodySmall,
+                    content()
+                }
+
+                if (showPlayerDebugInfo) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(Color.Black.copy(alpha = 0.5f)),
+                    ) {
+                        Text(
+                            modifier = Modifier.padding(8.dp),
+                            text = seekerState.value.debugInfo,
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+
+                if (showPersistentSeek && !showInfoSeekController) {
+                    VideoProgressSeek(
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(end = menuReservedEndWidth),
+                        duration = seekerState.value.totalDuration,
+                        position = seekerState.value.currentTime,
+                        bufferedPercentage = seekerState.value.bufferedPercentage,
+                        isPersistentSeek = true,
                     )
                 }
-            }
 
-            if (showPersistentSeek && !showInfoSeekController) {
-                VideoProgressSeek(
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    duration = seekerState.value.totalDuration,
-                    position = seekerState.value.currentTime,
-                    bufferedPercentage = seekerState.value.bufferedPercentage,
-                    isPersistentSeek = true,
+                if (uiState.subtitleId != -1L) {
+                    BottomSubtitle(
+                        subtitleData = uiState.subtitleData,
+                        currentTime = seekerState.value.currentTime,
+                        fontSize =
+                            androidx.compose.ui.unit.TextUnit(
+                                uiState.subtitleState.fontSize.toFloat(),
+                                androidx.compose.ui.unit.TextUnitType.Sp,
+                            ),
+                        opacity = uiState.subtitleState.opacity,
+                        padding =
+                            androidx.compose.ui.unit
+                                .Dp(uiState.subtitleState.bottomPadding.toFloat()),
+                    )
+                }
+
+                SkipTips(
+                    showBackToStart = uiState.showBackToStart,
+                    showSkipToNextEp = uiState.showSkipToNextEp,
+                    showPreviewTip = uiState.showPreviewTip,
+                    shortcutTipText = uiState.shortcutTipText,
+                )
+
+                PlayStateTips(
+                    isPlaying = uiState.playerState == PlayerState.Playing,
+                    isBuffering = uiState.isBuffering,
+                    errorMessage = uiState.playerState.errorMessage,
+                )
+
+                GestureTip(
+                    state = gestureTipState.value,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+
+                RelatedVideosController(
+                    show = showRelatedVideosController,
+                    relatedVideos = uiState.relatedVideos,
+                    onVideoClicked = { video ->
+                        showRelatedVideosController = false
+                        onRelatedVideoClicked(video)
+                    },
+                )
+
+                ControllerVideoInfo(
+                    modifier = Modifier.focusable(),
+                    show = showInfoSeekController,
+                    isSeeking = isSeeking,
+                    goTime = goTime,
+                    seekerState = seekerState.value,
+                    title = uiState.title,
+                    clock = uiState.clock,
+                    onlineWatching = uiState.onlineWatching,
+                    videoShot = uiState.videoShot,
+                    videoShotCache = videoShotCache,
+                    isPgc = isPgc,
+                    danmakuEnabled = uiState.danmakuState.enabledTypes.isNotEmpty(),
+                    isLooping = isLooping,
+                    onDirectionLeft = ::onDirectionLeft,
+                    onDirectionRight = ::onDirectionRight,
+                    onSeekGoTime = ::onSeekGoTime,
+                    onSeekToPosition = ::onSeekToPosition,
+                    onPlayPause = { onPlay() },
+                    onDanmakuSwitchChange = { onToggleDanmaku() },
+                    onShowSettings = { showMenuController = true },
+                    onShowRelatedVideos = { showRelatedVideosController = true },
+                    onGoToVideoInfo = onGoToVideoDetail,
+                    onToggleLoop = { onToggleLoop() },
+                    onGoToUpPage = onGoToUpPage,
+                    onShowInteraction = onShowInteraction,
+                    onShowComments = onShowComments,
+                )
+
+                VideoListController(
+                    show = showListController,
+                    currentCid = uiState.cid,
+                    videoList = uiState.videoList,
+                    onPlayNewVideo = onPlayNewVideo,
+                )
+
+                MenuController(
+                    show = showMenuController,
+                    uiState = uiState,
+                    isLooping = isLooping,
+                    onToggleLoop = onToggleLoop,
+                    showDebugInfo = showPlayerDebugInfo,
+                    onToggleDebugInfo = {
+                        val next = !showPlayerDebugInfo
+                        showPlayerDebugInfo = next
+                        Prefs.showPlayerDebugInfo = next
+                    },
+                    rotationDegrees = videoRotation,
+                    onRotationChange = { videoRotation = it },
+                    mirrored = videoMirrored,
+                    onMirrorChange = { videoMirrored = it },
+                    onResolutionChange = {
+                        onMediaProfileSettingChange(MediaProfileSettingAction.SetQuality(it))
+                    },
+                    onCodecChange = {
+                        onMediaProfileSettingChange(MediaProfileSettingAction.SetVideoCodec(it))
+                    },
+                    onAspectRatioChange = onAspectRatioChange,
+                    onPlaySpeedChange = onPlaySpeedChange,
+                    onAudioChange = {
+                        onMediaProfileSettingChange(MediaProfileSettingAction.SetAudio(it))
+                    },
+                    onDanmakuSwitchChange = { types ->
+                        val entityTypes =
+                            types.mapNotNull {
+                                runCatching {
+                                    dev.frost819.newbv.danmaku.entity.DanmakuType.entries[it.ordinal]
+                                }.getOrNull()
+                            }
+                        onDanmakuSettingChange(DanmakuSettingAction.SetEnabledTypes(entityTypes))
+                    },
+                    onDanmakuSizeChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetScale(it))
+                    },
+                    onDanmakuOpacityChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetOpacity(it))
+                    },
+                    onDanmakuSpeedFactorChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetSpeedFactor(it))
+                    },
+                    onDanmakuAreaChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetArea(it))
+                    },
+                    onDanmakuMaskChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetMaskEnabled(it))
+                    },
+                    onDanmakuBlockColorfulEnabledChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetBlockColorfulEnabled(it))
+                    },
+                    onDanmakuBlockRepeatEnabledChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetBlockRepeatEnabled(it))
+                    },
+                    onDanmakuBlockByUserFilterEnabledChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetBlockByUserFilterEnabled(it))
+                    },
+                    onDanmakuAiCloudLevelChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetAiCloudLevel(it))
+                    },
+                    onSubtitleChange = { subtitle -> onSubtitleChange(subtitle) },
+                    onSubtitleSizeChange = {
+                        onSubtitleSettingChange(SubtitleSettingAction.SetFontSize(it))
+                    },
+                    onSubtitleBackgroundOpacityChange = {
+                        onSubtitleSettingChange(SubtitleSettingAction.SetOpacity(it))
+                    },
+                    onSubtitleBottomPadding = {
+                        onSubtitleSettingChange(SubtitleSettingAction.SetBottomPadding(it))
+                    },
                 )
             }
-
-            if (uiState.subtitleId != -1L) {
-                BottomSubtitle(
-                    subtitleData = uiState.subtitleData,
-                    currentTime = seekerState.value.currentTime,
-                    fontSize =
-                        androidx.compose.ui.unit.TextUnit(
-                            uiState.subtitleState.fontSize.toFloat(),
-                            androidx.compose.ui.unit.TextUnitType.Sp,
-                        ),
-                    opacity = uiState.subtitleState.opacity,
-                    padding =
-                        androidx.compose.ui.unit
-                            .Dp(uiState.subtitleState.bottomPadding.toFloat()),
-                )
-            }
-
-            SkipTips(
-                showBackToStart = uiState.showBackToStart,
-                showSkipToNextEp = uiState.showSkipToNextEp,
-                showPreviewTip = uiState.showPreviewTip,
-                shortcutTipText = uiState.shortcutTipText,
-            )
-
-            PlayStateTips(
-                isPlaying = uiState.playerState == PlayerState.Playing,
-                isBuffering = uiState.isBuffering,
-                errorMessage = uiState.playerState.errorMessage,
-            )
-
-            GestureTip(
-                state = gestureTipState.value,
-                modifier = Modifier.align(Alignment.Center),
-            )
-
-            RelatedVideosController(
-                show = showRelatedVideosController,
-                relatedVideos = uiState.relatedVideos,
-                onVideoClicked = { video ->
-                    showRelatedVideosController = false
-                    onRelatedVideoClicked(video)
-                },
-            )
-
-            ControllerVideoInfo(
-                modifier = Modifier.focusable(),
-                show = showInfoSeekController,
-                isSeeking = isSeeking,
-                goTime = goTime,
-                seekerState = seekerState.value,
-                title = uiState.title,
-                clock = uiState.clock,
-                onlineWatching = uiState.onlineWatching,
-                videoShot = uiState.videoShot,
-                videoShotCache = videoShotCache,
-                isPgc = isPgc,
-                danmakuEnabled = uiState.danmakuState.enabledTypes.isNotEmpty(),
-                isLooping = isLooping,
-                onDirectionLeft = ::onDirectionLeft,
-                onDirectionRight = ::onDirectionRight,
-                onSeekGoTime = ::onSeekGoTime,
-                onSeekToPosition = ::onSeekToPosition,
-                onPlayPause = { onPlay() },
-                onDanmakuSwitchChange = { onToggleDanmaku() },
-                onShowSettings = { showMenuController = true },
-                onShowRelatedVideos = { showRelatedVideosController = true },
-                onGoToVideoInfo = onGoToVideoDetail,
-                onToggleLoop = { onToggleLoop() },
-                onGoToUpPage = onGoToUpPage,
-                onShowInteraction = onShowInteraction,
-                onShowComments = onShowComments,
-            )
-
-            VideoListController(
-                show = showListController,
-                currentCid = uiState.cid,
-                videoList = uiState.videoList,
-                onPlayNewVideo = onPlayNewVideo,
-            )
-
-            MenuController(
-                show = showMenuController,
-                uiState = uiState,
-                isLooping = isLooping,
-                onToggleLoop = onToggleLoop,
-                showDebugInfo = showPlayerDebugInfo,
-                onToggleDebugInfo = {
-                    val next = !showPlayerDebugInfo
-                    showPlayerDebugInfo = next
-                    Prefs.showPlayerDebugInfo = next
-                },
-                rotationDegrees = videoRotation,
-                onRotationChange = { videoRotation = it },
-                mirrored = videoMirrored,
-                onMirrorChange = { videoMirrored = it },
-                onResolutionChange = {
-                    onMediaProfileSettingChange(MediaProfileSettingAction.SetQuality(it))
-                },
-                onCodecChange = {
-                    onMediaProfileSettingChange(MediaProfileSettingAction.SetVideoCodec(it))
-                },
-                onAspectRatioChange = onAspectRatioChange,
-                onPlaySpeedChange = onPlaySpeedChange,
-                onAudioChange = {
-                    onMediaProfileSettingChange(MediaProfileSettingAction.SetAudio(it))
-                },
-                onDanmakuSwitchChange = { types ->
-                    val entityTypes =
-                        types.mapNotNull {
-                            runCatching {
-                                dev.frost819.newbv.danmaku.entity.DanmakuType.entries[it.ordinal]
-                            }.getOrNull()
-                        }
-                    onDanmakuSettingChange(DanmakuSettingAction.SetEnabledTypes(entityTypes))
-                },
-                onDanmakuSizeChange = {
-                    onDanmakuSettingChange(DanmakuSettingAction.SetScale(it))
-                },
-                onDanmakuOpacityChange = {
-                    onDanmakuSettingChange(DanmakuSettingAction.SetOpacity(it))
-                },
-                onDanmakuSpeedFactorChange = {
-                    onDanmakuSettingChange(DanmakuSettingAction.SetSpeedFactor(it))
-                },
-                onDanmakuAreaChange = {
-                    onDanmakuSettingChange(DanmakuSettingAction.SetArea(it))
-                },
-                onDanmakuMaskChange = {
-                    onDanmakuSettingChange(DanmakuSettingAction.SetMaskEnabled(it))
-                },
-                onDanmakuBlockColorfulEnabledChange = {
-                    onDanmakuSettingChange(DanmakuSettingAction.SetBlockColorfulEnabled(it))
-                },
-                onDanmakuBlockRepeatEnabledChange = {
-                    onDanmakuSettingChange(DanmakuSettingAction.SetBlockRepeatEnabled(it))
-                },
-                onDanmakuBlockByUserFilterEnabledChange = {
-                    onDanmakuSettingChange(DanmakuSettingAction.SetBlockByUserFilterEnabled(it))
-                },
-                onDanmakuAiCloudLevelChange = {
-                    onDanmakuSettingChange(DanmakuSettingAction.SetAiCloudLevel(it))
-                },
-                onSubtitleChange = { subtitle -> onSubtitleChange(subtitle) },
-                onSubtitleSizeChange = {
-                    onSubtitleSettingChange(SubtitleSettingAction.SetFontSize(it))
-                },
-                onSubtitleBackgroundOpacityChange = {
-                    onSubtitleSettingChange(SubtitleSettingAction.SetOpacity(it))
-                },
-                onSubtitleBottomPadding = {
-                    onSubtitleSettingChange(SubtitleSettingAction.SetBottomPadding(it))
-                },
-            )
         }
     }
 }
