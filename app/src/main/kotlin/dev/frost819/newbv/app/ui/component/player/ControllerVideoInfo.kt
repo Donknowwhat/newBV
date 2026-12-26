@@ -67,10 +67,6 @@ import dev.frost819.newbv.core.focus.touchClickable
 import dev.frost819.newbv.core.theme.BVTheme
 import kotlinx.coroutines.delay
 
-/**
- * 右侧设置菜单打开时，进度条需要预留的右侧宽度。
- * 如果 VideoPlayerController 里也定义了同名变量，请只保留这里一处，或删掉那边的定义。
- */
 val LocalMenuReservedEndWidth = compositionLocalOf<Dp> { 0.dp }
 
 @Composable
@@ -291,7 +287,6 @@ fun ControllerVideoInfoBottom(
             )
         }
 
-        // 仅进度条右侧缩进，底部按钮行不动
         Row(
             modifier =
                 Modifier
