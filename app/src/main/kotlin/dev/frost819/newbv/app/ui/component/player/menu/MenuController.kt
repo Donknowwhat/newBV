@@ -3,6 +3,7 @@ package dev.frost819.newbv.app.ui.component.player.menu
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -38,10 +40,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
-import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import dev.frost819.newbv.app.entity.player.VideoAspectRatio
 import dev.frost819.newbv.app.ui.state.player.PlayerUiState
@@ -836,12 +835,14 @@ private fun MenuControllerContent(
             }
         }
 
-    Surface(
+    Box(
         modifier =
             Modifier
                 .padding(end = 28.dp, top = 28.dp, bottom = 28.dp)
                 .width(PanelWidth)
                 .fillMaxHeight()
+                .clip(RoundedCornerShape(24.dp))
+                .background(PanelColor)
                 .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyUp &&
                         event.key == Key.Back &&
@@ -853,12 +854,6 @@ private fun MenuControllerContent(
                         false
                     }
                 },
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(24.dp)),
-        colors =
-            SurfaceDefaults.colors(
-                containerColor = PanelColor,
-                contentColor = ItemTextColor,
-            ),
     ) {
         CompositionLocalProvider(
             LocalMenuFocusStateData provides MenuFocusStateData(focusState = focusState),
@@ -954,11 +949,15 @@ private fun MenuControllerContent(
                     ) {
                         NavCategory.entries.forEachIndexed { index, category ->
                             val selected = selectedCategory == category
-                            Surface(
+                            Box(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
                                         .height(44.dp)
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .background(
+                                            if (selected) NavSelectedColor else Color.Transparent,
+                                        )
                                         .then(
                                             if (index == 0) {
                                                 Modifier.focusRequester(navFocusRequester)
@@ -981,39 +980,17 @@ private fun MenuControllerContent(
                                                 }
                                             },
                                         ),
-                                onClick = {
-                                    selectedCategory = category
-                                    focusState = MenuFocusState.Menu
-                                    runCatching { rightFirstFocusRequester.requestFocus() }
-                                },
-                                shape =
-                                    ClickableSurfaceDefaults.shape(
-                                        shape = RoundedCornerShape(22.dp),
-                                    ),
-                                colors =
-                                    ClickableSurfaceDefaults.colors(
-                                        containerColor =
-                                            if (selected) NavSelectedColor else Color.Transparent,
-                                        contentColor =
-                                            if (selected) NavSelectedTextColor else NavTextColor,
-                                        focusedContainerColor =
-                                            if (selected) NavSelectedColor else NavFocusBg,
-                                        focusedContentColor =
-                                            if (selected) NavSelectedTextColor else ItemTextColor,
-                                    ),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = category.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight =
-                                            if (selected) FontWeight.Bold else FontWeight.Normal,
-                                        maxLines = 1,
-                                    )
-                                }
+                                Text(
+                                    text = category.title,
+                                    color =
+                                        if (selected) NavSelectedTextColor else NavTextColor,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight =
+                                        if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                )
                             }
                         }
                     }
@@ -1053,27 +1030,25 @@ private fun SubOptionRow(
     option: SubOption,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        onClick = option.onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
-        colors =
-            ClickableSurfaceDefaults.colors(
-                containerColor =
-                    if (option.selected) {
-                        ItemFocusColor.copy(alpha = 0.55f)
-                    } else {
-                        Color.Transparent
+    var focused by remember { mutableStateOf(false) }
+
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    when {
+                        focused -> ItemFocusColor
+                        option.selected -> ItemFocusColor.copy(alpha = 0.55f)
+                        else -> Color.Transparent
                     },
-                contentColor = ItemTextColor,
-                focusedContainerColor = ItemFocusColor,
-                focusedContentColor = ItemTextColor,
-            ),
+                )
+                .onFocusChanged { focused = it.isFocused }
+                .touchClickable(onClick = option.onClick)
+                .padding(horizontal = 14.dp, vertical = 13.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = if (option.selected) "✓" else "  ",
                 style = MaterialTheme.typography.titleMedium,
@@ -1101,10 +1076,18 @@ private fun SettingRow(
 ) {
     val focused = focusedKey == spec.key
 
-    Surface(
+    Box(
         modifier =
             modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    when {
+                        focused -> ItemFocusColor
+                        spec.selected -> ItemFocusColor.copy(alpha = 0.55f)
+                        else -> Color.Transparent
+                    },
+                )
                 .onFocusChanged { if (it.isFocused) onFocused(spec.key) }
                 .onPreviewKeyEvent { event ->
                     when (event.key) {
@@ -1131,24 +1114,11 @@ private fun SettingRow(
                         else -> false
                     }
                 }
-                .touchClickable(onClick = spec.onClick),
-        onClick = spec.onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
-        colors =
-            ClickableSurfaceDefaults.colors(
-                containerColor =
-                    when {
-                        focused -> ItemFocusColor
-                        spec.selected -> ItemFocusColor.copy(alpha = 0.55f)
-                        else -> Color.Transparent
-                    },
-                contentColor = ItemTextColor,
-                focusedContainerColor = ItemFocusColor,
-                focusedContentColor = ItemTextColor,
-            ),
+                .touchClickable(onClick = spec.onClick)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
