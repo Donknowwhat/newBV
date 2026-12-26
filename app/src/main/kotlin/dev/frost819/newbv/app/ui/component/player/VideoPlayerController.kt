@@ -504,6 +504,13 @@ fun VideoPlayerController(
                     )
                 }
 
+                dev.frost819.newbv.app.skip.SkipAssistantOverlay(
+                    uiState = uiState,
+                    currentTime = seekerState.value.currentTime,
+                    totalDuration = seekerState.value.totalDuration,
+                    onSeekTo = onGoTime,
+                )
+
                 SkipTips(
                     showBackToStart = uiState.showBackToStart,
                     showSkipToNextEp = uiState.showSkipToNextEp,
