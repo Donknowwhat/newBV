@@ -43,15 +43,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -91,12 +88,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 private val ReplyIndent = 40.dp
 
-private val PanelBg = Color(0xFF242629)
-private val CardBg = Color(0xFF2B2D31)
+private val PanelBg = Color(0xFF1F2023)
+private val CardBg = Color(0xFF292B2F)
 private val TextPrimary = Color(0xFFF2F5F8)
 private val TextSecondary = Color(0xFFA6B0BA)
 private val AccentCyan = Color(0xFF7FD8FF)
-private val GlowCyan = Color(0xFF59D6FF)
 private val BadgeBg = Color(0xFF3B8EC2)
 private val SelectedTagDeepBlue = Color(0xFF274D66)
 private val SelectedTagText = Color(0xFF9BE4FF)
@@ -154,44 +150,6 @@ private fun buildCommentRows(commentList: CommentListState): List<CommentRow> =
         }
         add(CommentRow.MainFooter)
     }
-
-private fun Modifier.cyanGlowBorder(
-    focused: Boolean,
-    shape: Shape,
-    cornerRadiusDp: Dp = 14.dp,
-    alwaysBorder: Boolean = false,
-): Modifier =
-    this
-        .then(
-            if (focused) {
-                Modifier.drawBehind {
-                    val r = CornerRadius(cornerRadiusDp.toPx(), cornerRadiusDp.toPx())
-                    drawRoundRect(
-                        color = GlowCyan.copy(alpha = 0.25f),
-                        cornerRadius = r,
-                        style = Stroke(width = 7.dp.toPx()),
-                    )
-                    drawRoundRect(
-                        color = GlowCyan.copy(alpha = 0.45f),
-                        cornerRadius = r,
-                        style = Stroke(width = 4.dp.toPx()),
-                    )
-                }
-            } else {
-                Modifier
-            },
-        )
-        .then(
-            if (focused || alwaysBorder) {
-                Modifier.border(
-                    width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) GlowCyan else GlowCyan.copy(alpha = 0.35f),
-                    shape = shape,
-                )
-            } else {
-                Modifier
-            },
-        )
 
 private fun tryPostComment(
     viewModel: CommentViewModel,
@@ -303,7 +261,8 @@ fun CommentsDialog(
 
         val focusRequester = remember { FocusRequester() }
         val configuration = LocalConfiguration.current
-        val panelWidth = (configuration.screenWidthDp * 0.6f).dp
+        // BT 风格：右侧窄竖面板，不再占 60% 宽
+        val panelWidth = minOf((configuration.screenWidthDp * 0.38f).dp, 380.dp)
 
         LaunchedEffect(replyTarget, imageViewer, showComposer) {
             if (replyTarget == null && imageViewer == null && !showComposer) {
@@ -324,7 +283,7 @@ fun CommentsDialog(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.32f))
+                    .background(Color.Black.copy(alpha = 0.22f))
                     .then(
                         if (onShortcutAction != null) {
                             Modifier.playerCustomShortcutKeyInterceptor(onShortcutAction)
@@ -334,22 +293,16 @@ fun CommentsDialog(
                     ),
             contentAlignment = Alignment.CenterEnd,
         ) {
-            val panelShape: Shape = RoundedCornerShape(26.dp)
+            val panelShape: Shape = RoundedCornerShape(18.dp)
 
             Box(
                 modifier =
                     Modifier
-                        .padding(end = 28.dp, top = 20.dp, bottom = 20.dp)
+                        .padding(end = 16.dp, top = 18.dp, bottom = 18.dp)
                         .width(panelWidth)
-                        .fillMaxHeight(0.9f)
+                        .fillMaxHeight(0.96f)
                         .clip(panelShape)
                         .background(PanelBg)
-                        .cyanGlowBorder(
-                            focused = true,
-                            shape = panelShape,
-                            cornerRadiusDp = 26.dp,
-                            alwaysBorder = true,
-                        )
                         .focusRequester(focusRequester),
             ) {
                 if (replyTarget != null) {
@@ -460,15 +413,15 @@ private fun MainCommentsView(
             }
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp)) {
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 14.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 text = "评论${state.total.takeIf { it > 0 }?.let { " $it" } ?: ""}",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = TextPrimary,
                 fontWeight = FontWeight.Bold,
             )
@@ -498,7 +451,7 @@ private fun MainCommentsView(
             )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
 
         when {
             state.loading -> {
@@ -527,7 +480,7 @@ private fun MainCommentsView(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     state = listState,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(rows, key = { it.key }) { row ->
                         when (row) {
@@ -579,7 +532,7 @@ private fun MainCommentsView(
 
                             CommentRow.MainFooter -> {
                                 Column(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     ListFooterTip(
@@ -619,17 +572,17 @@ private fun ReplyDetailView(
     val expandedIds = remember { mutableStateMapOf<Long, Boolean>() }
     val listState = rememberLazyListState()
 
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp)) {
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 14.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             BackCircleButton(onClick = onBack)
 
             Text(
                 text = "共 ${root.replyCount} 条回复",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = TextPrimary,
                 fontWeight = FontWeight.Bold,
             )
@@ -654,7 +607,7 @@ private fun ReplyDetailView(
             )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
 
         ReplyRootCard(
             comment = root,
@@ -663,14 +616,14 @@ private fun ReplyDetailView(
             onImageClick = onImageClick,
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
         if (replyList == null || (replyList.initialLoading && replyList.replies.isEmpty())) {
-            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                 Text("回复加载中…", color = TextSecondary)
             }
         } else if (replyList.initialError && replyList.replies.isEmpty()) {
-            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("回复加载失败", color = TextSecondary)
                     Spacer(Modifier.height(8.dp))
@@ -678,14 +631,14 @@ private fun ReplyDetailView(
                 }
             }
         } else if (replyList.replies.isEmpty()) {
-            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                 Text("暂无回复", color = TextSecondary)
             }
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 state = listState,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(replyList.replies, key = { it.rpid }) { reply ->
                     ReplyDetailItem(
@@ -725,7 +678,7 @@ private fun MainCommentItem(
     var focused by remember { mutableStateOf(false) }
     var isTextOverflowing by remember(comment.rpid) { mutableStateOf(false) }
     val maxLines = if (isTextExpanded) Int.MAX_VALUE else 6
-    val cardShape: Shape = RoundedCornerShape(16.dp)
+    val cardShape: Shape = RoundedCornerShape(12.dp)
 
     Box(
         modifier =
@@ -733,52 +686,52 @@ private fun MainCommentItem(
                 .fillMaxWidth()
                 .clip(cardShape)
                 .background(CardBg)
-                .cyanGlowBorder(
-                    focused = focused,
+                .border(
+                    width = 1.dp,
+                    color = if (focused) AccentCyan.copy(alpha = 0.55f) else Color.Transparent,
                     shape = cardShape,
-                    cornerRadiusDp = 16.dp,
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .touchClickable(onClick = onOpenReplies)
-                .padding(16.dp),
+                .padding(12.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AsyncImage(
                     model = comment.avatar,
                     contentDescription = "${comment.userName}头像",
-                    modifier = Modifier.size(42.dp).clip(CircleShape),
+                    modifier = Modifier.size(34.dp).clip(CircleShape),
                     contentScale = ContentScale.Crop,
                 )
 
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
                             text = comment.userName,
                             color = AccentCyan,
                             fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.labelLarge,
                         )
                         if (comment.level > 0) {
                             Text(
                                 text = "LV${comment.level}",
                                 color = TextSecondary,
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                             )
                         }
                         if (comment.isUp) BadgeTag("UP")
                         if (comment.likeCount > 1000) BadgeTag("置顶")
                     }
 
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
 
                     Text(
                         text = comment.message,
                         color = TextPrimary,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                         maxLines = maxLines,
                         overflow = TextOverflow.Ellipsis,
                         onTextLayout = { if (it.hasVisualOverflow) isTextOverflowing = true },
@@ -786,14 +739,14 @@ private fun MainCommentItem(
                     )
 
                     if (comment.pictures.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             comment.pictures.take(3).forEachIndexed { index, url ->
                                 Box(
                                     modifier =
                                         Modifier
-                                            .size(92.dp)
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .size(72.dp)
+                                            .clip(RoundedCornerShape(8.dp))
                                             .touchClickable(onClick = onOpenReplies),
                                 ) {
                                     AsyncImage(
@@ -807,12 +760,12 @@ private fun MainCommentItem(
                         }
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         SmallActionButton(
                             text = "${comment.likeCount}",
@@ -842,7 +795,7 @@ private fun MainCommentItem(
                             Text(
                                 text = timeText,
                                 color = TextSecondary,
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                             )
                         }
                     }
@@ -850,29 +803,29 @@ private fun MainCommentItem(
             }
 
             if (comment.replyCount > 0) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Column(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .padding(start = 54.dp),
+                            .padding(start = 42.dp),
                 ) {
                     val preview = previewReplies.firstOrNull()
                     if (preview != null) {
                         Text(
                             text = "${preview.userName}: ${preview.message}",
                             color = TextPrimary.copy(alpha = 0.92f),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(3.dp))
                     }
                     Text(
                         text = "共 ${comment.replyCount} 条回复",
                         color = AccentCyan,
                         fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.labelMedium,
                     )
                 }
             }
@@ -887,7 +840,7 @@ private fun ReplyRootCard(
     onToggleLike: () -> Unit,
     onImageClick: (List<String>, Int) -> Unit,
 ) {
-    val cardShape: Shape = RoundedCornerShape(16.dp)
+    val cardShape: Shape = RoundedCornerShape(12.dp)
     val focusRequester = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
 
@@ -904,60 +857,60 @@ private fun ReplyRootCard(
                 .onFocusChanged { focused = it.isFocused }
                 .clip(cardShape)
                 .background(CardBg)
-                .cyanGlowBorder(
-                    focused = focused,
+                .border(
+                    width = 1.dp,
+                    color = if (focused) AccentCyan.copy(alpha = 0.55f) else Color.Transparent,
                     shape = cardShape,
-                    cornerRadiusDp = 16.dp,
                 )
-                .padding(16.dp),
+                .padding(12.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AsyncImage(
                     model = comment.avatar,
                     contentDescription = "${comment.userName}头像",
-                    modifier = Modifier.size(42.dp).clip(CircleShape),
+                    modifier = Modifier.size(34.dp).clip(CircleShape),
                     contentScale = ContentScale.Crop,
                 )
 
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
                             text = comment.userName,
                             color = AccentCyan,
                             fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.labelLarge,
                         )
                         if (comment.level > 0) {
                             Text(
                                 text = "LV${comment.level}",
                                 color = TextSecondary,
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                             )
                         }
                         if (comment.isUp) BadgeTag("UP")
                     }
 
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
 
                     Text(
                         text = comment.message,
                         color = TextPrimary,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
 
                     if (comment.pictures.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             comment.pictures.forEachIndexed { index, url ->
                                 Box(
                                     modifier =
                                         Modifier
-                                            .size(96.dp)
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .size(76.dp)
+                                            .clip(RoundedCornerShape(8.dp))
                                             .touchClickable(
                                                 onClick = { onImageClick(comment.pictures, index) },
                                             ),
@@ -973,12 +926,12 @@ private fun ReplyRootCard(
                         }
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         SmallActionButton(
                             text = "${comment.likeCount}",
@@ -994,7 +947,7 @@ private fun ReplyRootCard(
                             Text(
                                 text = timeText,
                                 color = TextSecondary,
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                             )
                         }
                     }
@@ -1016,57 +969,57 @@ private fun ReplyDetailItem(
     var focused by remember { mutableStateOf(false) }
     var isTextOverflowing by remember(comment.rpid) { mutableStateOf(false) }
     val maxLines = if (isTextExpanded) Int.MAX_VALUE else 6
-    val shape: Shape = RoundedCornerShape(14.dp)
+    val shape: Shape = RoundedCornerShape(10.dp)
 
     Box(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .cyanGlowBorder(
-                    focused = focused,
+                .border(
+                    width = 1.dp,
+                    color = if (focused) AccentCyan.copy(alpha = 0.5f) else Color.Transparent,
                     shape = shape,
-                    cornerRadiusDp = 14.dp,
                 )
                 .onFocusChanged { focused = it.isFocused },
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             AsyncImage(
                 model = comment.avatar,
                 contentDescription = "${comment.userName}头像",
-                modifier = Modifier.size(36.dp).clip(CircleShape),
+                modifier = Modifier.size(30.dp).clip(CircleShape),
                 contentScale = ContentScale.Crop,
             )
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         text = comment.userName,
                         color = TextPrimary,
                         fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.labelMedium,
                     )
                     if (comment.level > 0) {
                         Text(
                             text = "LV${comment.level}",
                             color = TextSecondary,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                         )
                     }
                     if (comment.isUp) BadgeTag("UP")
                 }
 
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(3.dp))
 
                 Text(
                     text = comment.message,
                     color = TextPrimary,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     maxLines = maxLines,
                     overflow = TextOverflow.Ellipsis,
                     onTextLayout = { if (it.hasVisualOverflow) isTextOverflowing = true },
@@ -1074,21 +1027,21 @@ private fun ReplyDetailItem(
                 )
 
                 if (comment.pictures.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         comment.pictures.forEachIndexed { index, url ->
-                            val picShape: Shape = RoundedCornerShape(10.dp)
+                            val picShape: Shape = RoundedCornerShape(8.dp)
                             var picFocused by remember(url) { mutableStateOf(false) }
 
                             Box(
                                 modifier =
                                     Modifier
-                                        .size(88.dp)
+                                        .size(68.dp)
                                         .clip(picShape)
-                                        .cyanGlowBorder(
-                                            focused = picFocused,
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (picFocused) AccentCyan else Color.Transparent,
                                             shape = picShape,
-                                            cornerRadiusDp = 10.dp,
                                         )
                                         .onFocusChanged { picFocused = it.isFocused }
                                         .touchClickable(
@@ -1106,12 +1059,12 @@ private fun ReplyDetailItem(
                     }
                 }
 
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SmallActionButton(
                         text = if (comment.likeCount > 0) "${comment.likeCount}" else "",
@@ -1141,7 +1094,7 @@ private fun ReplyDetailItem(
                         Text(
                             text = timeText,
                             color = TextSecondary,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                         )
                     }
                 }
@@ -1327,7 +1280,7 @@ private fun SortChip(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape: Shape = RoundedCornerShape(20.dp)
+    val shape: Shape = RoundedCornerShape(16.dp)
 
     val containerColor =
         when {
@@ -1347,19 +1300,14 @@ private fun SortChip(
             Modifier
                 .clip(shape)
                 .background(containerColor)
-                .cyanGlowBorder(
-                    focused = focused,
-                    shape = shape,
-                    cornerRadiusDp = 20.dp,
-                    alwaysBorder = selected,
-                )
                 .onFocusChanged { focused = it.isFocused }
                 .touchClickable(onClick = onClick)
-                .padding(horizontal = 18.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Text(
             text = text,
             color = contentColor,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Normal,
         )
     }
@@ -1372,15 +1320,9 @@ private fun BackCircleButton(onClick: () -> Unit) {
     Box(
         modifier =
             Modifier
-                .size(44.dp)
+                .size(38.dp)
                 .clip(shape)
                 .background(Color(0xFFE6F5FF))
-                .cyanGlowBorder(
-                    focused = true,
-                    shape = shape,
-                    cornerRadiusDp = 22.dp,
-                    alwaysBorder = true,
-                )
                 .touchClickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -1388,7 +1330,7 @@ private fun BackCircleButton(onClick: () -> Unit) {
             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
             contentDescription = "返回",
             tint = Color(0xFF162633),
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -1400,27 +1342,22 @@ private fun IconButtonSurface(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape: Shape = RoundedCornerShape(20.dp)
+    val shape: Shape = RoundedCornerShape(16.dp)
 
     Box(
         modifier =
             Modifier
                 .clip(shape)
                 .background(if (focused) FocusTagBg else Color(0xFF2D3036))
-                .cyanGlowBorder(
-                    focused = focused,
-                    shape = shape,
-                    cornerRadiusDp = 20.dp,
-                )
                 .onFocusChanged { focused = it.isFocused }
                 .touchClickable(onClick = onClick)
-                .padding(9.dp),
+                .padding(7.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = description,
             tint = if (focused) FocusTagText else TextPrimary,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
         )
     }
 }
@@ -1442,23 +1379,23 @@ private fun SmallActionButton(
                 .background(if (focused) FocusBlueCard else Color.Transparent)
                 .onFocusChanged { focused = it.isFocused }
                 .then(if (enabled) Modifier.touchClickable(onClick = onClick) else Modifier)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .padding(horizontal = 5.dp, vertical = 3.dp),
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = text,
                 tint = if (focused) AccentCyan else TextPrimary.copy(alpha = 0.92f),
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(16.dp),
             )
             if (text.isNotEmpty()) {
                 Text(
                     text = text,
                     color = if (focused) AccentCyan else TextPrimary.copy(alpha = 0.92f),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                 )
             }
         }
@@ -1472,7 +1409,7 @@ private fun PillButton(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape: Shape = RoundedCornerShape(18.dp)
+    val shape: Shape = RoundedCornerShape(16.dp)
 
     val bg =
         when {
@@ -1495,11 +1432,12 @@ private fun PillButton(
                 .background(bg)
                 .onFocusChanged { focused = it.isFocused }
                 .touchClickable(onClick = onClick)
-                .padding(horizontal = 18.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 6.dp),
     ) {
         Text(
             text = text,
             color = fg,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
         )
     }
@@ -1510,9 +1448,9 @@ private fun BadgeTag(text: String) {
     Box(
         modifier =
             Modifier
-                .clip(RoundedCornerShape(6.dp))
+                .clip(RoundedCornerShape(4.dp))
                 .background(BadgeBg)
-                .padding(horizontal = 7.dp, vertical = 2.dp),
+                .padding(horizontal = 5.dp, vertical = 1.dp),
     ) {
         Text(
             text = text,
