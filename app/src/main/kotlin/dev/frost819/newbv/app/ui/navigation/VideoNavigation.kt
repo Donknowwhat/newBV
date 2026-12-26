@@ -66,3 +66,12 @@ fun NavController.navigateToVideoDetailFromPlayer(aid: Long) {
         launchSingleTop = true
     }
 }
+
+/**
+ * 进入“刷刷”视频流页面。
+ */
+fun NavController.navigateToBrushVideo() {
+    navigate(BrushVideoRoute) {
+        launchSingleTop = true
+    }
+}
