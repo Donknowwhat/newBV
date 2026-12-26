@@ -5,9 +5,17 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -26,8 +34,13 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
+import androidx.tv.material3.Text
 import dev.frost819.newbv.app.entity.player.VideoAspectRatio
 import dev.frost819.newbv.app.ui.state.player.PlayerUiState
 import dev.frost819.newbv.app.viewmodel.player.LocalMenuFocusStateData
@@ -38,34 +51,16 @@ import dev.frost819.newbv.biliapi.entity.video.Subtitle
 import dev.frost819.newbv.biliapi.entity.video.SubtitleAiStatus
 import dev.frost819.newbv.biliapi.entity.video.SubtitleAiType
 import dev.frost819.newbv.biliapi.entity.video.SubtitleType
+import dev.frost819.newbv.core.focus.touchClickable
 import dev.frost819.newbv.data.datastore.Audio
 import dev.frost819.newbv.data.datastore.DanmakuType
 import dev.frost819.newbv.data.datastore.VideoCodec
+import kotlinx.coroutines.delay
 
 /**
  * 设置菜单控制器。
  *
- * 从右侧滑入的半透明面板，包含导航列表和菜单面板。
- * 三态焦点模型：MenuNav ↔ Menu ↔ Items。
- *
- * @param modifier 修饰符
- * @param show 是否显示
- * @param uiState 播放器 UI 状态
- * @param onResolutionChange 画质变化回调
- * @param onCodecChange 编码变化回调
- * @param onAspectRatioChange 宽高比变化回调
- * @param onPlaySpeedChange 倍速变化回调
- * @param onAudioChange 音轨变化回调
- * @param onDanmakuSwitchChange 弹幕类型变化回调
- * @param onDanmakuSizeChange 弹幕大小变化回调
- * @param onDanmakuOpacityChange 弹幕透明度变化回调
- * @param onDanmakuSpeedFactorChange 弹幕速度变化回调
- * @param onDanmakuAreaChange 弹幕区域变化回调
- * @param onDanmakuMaskChange 弹幕蒙版变化回调
- * @param onSubtitleChange 字幕轨道变化回调
- * @param onSubtitleSizeChange 字幕大小变化回调
- * @param onSubtitleBackgroundOpacityChange 字幕透明度变化回调
- * @param onSubtitleBottomPadding 字幕间距变化回调
+ * 左侧文字胶囊导航 + 右侧设置面板。
  */
 @Composable
 @Suppress("LongParameterList")
@@ -93,20 +88,8 @@ fun MenuController(
     onSubtitleBackgroundOpacityChange: (Float) -> Unit,
     onSubtitleBottomPadding: (Int) -> Unit,
 ) {
-    val focusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(show) {
-        if (show) {
-            runCatching { focusRequester.requestFocus() }
-        }
-    }
-
     Box(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .focusRequester(focusRequester)
-                .onFocusChanged {},
+        modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.CenterEnd,
     ) {
         AnimatedVisibility(
@@ -140,9 +123,6 @@ fun MenuController(
     }
 }
 
-/**
- * 菜单控制器内容（不含动画包裹层）。
- */
 @Composable
 @Suppress("LongParameterList")
 private fun MenuControllerContent(
@@ -167,74 +147,158 @@ private fun MenuControllerContent(
     onSubtitleBackgroundOpacityChange: (Float) -> Unit,
     onSubtitleBottomPadding: (Int) -> Unit,
 ) {
-    var selectedNavItem by remember { mutableStateOf(VideoPlayerMenuNavItem.PlaySpeed) }
+    var selectedNavItem by remember { mutableStateOf(VideoPlayerMenuNavItem.Picture) }
     var focusState by remember { mutableStateOf(MenuFocusState.MenuNav) }
+    val navFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        delay(100)
+        runCatching { navFocusRequester.requestFocus() }
+    }
 
     Surface(
-        modifier = Modifier.fillMaxHeight(),
+        modifier =
+            Modifier
+                .fillMaxHeight()
+                .padding(vertical = 12.dp),
+        shape = RoundedCornerShape(20.dp),
         colors =
             SurfaceDefaults.colors(
-                containerColor = Color.Black.copy(alpha = 0.5f),
+                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
             ),
     ) {
         CompositionLocalProvider(
             LocalMenuFocusStateData provides MenuFocusStateData(focusState = focusState),
         ) {
             Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                MenuList(
-                    uiState = uiState,
-                    selectedNavMenu = selectedNavItem,
-                    onResolutionChange = onResolutionChange,
-                    onCodecChange = onCodecChange,
-                    onPlaySpeedChange = onPlaySpeedChange,
-                    onAspectRatioChange = onAspectRatioChange,
-                    onAudioChange = onAudioChange,
-                    onDanmakuSwitchChange = onDanmakuSwitchChange,
-                    onDanmakuSizeChange = onDanmakuSizeChange,
-                    onDanmakuOpacityChange = onDanmakuOpacityChange,
-                    onDanmakuSpeedFactorChange = onDanmakuSpeedFactorChange,
-                    onDanmakuAreaChange = onDanmakuAreaChange,
-                    onDanmakuMaskChange = onDanmakuMaskChange,
-                    onDanmakuBlockColorfulEnabledChange = onDanmakuBlockColorfulEnabledChange,
-                    onDanmakuBlockRepeatEnabledChange = onDanmakuBlockRepeatEnabledChange,
-                    onDanmakuBlockByUserFilterEnabledChange = onDanmakuBlockByUserFilterEnabledChange,
-                    onDanmakuAiCloudLevelChange = onDanmakuAiCloudLevelChange,
-                    onFocusStateChange = { focusState = it },
-                    onSubtitleChange = onSubtitleChange,
-                    onSubtitleSizeChange = onSubtitleSizeChange,
-                    onSubtitleBackgroundOpacityChange = onSubtitleBackgroundOpacityChange,
-                    onSubtitleBottomPadding = onSubtitleBottomPadding,
-                )
-                MenuNavList(
+                LazyColumn(
                     modifier =
-                        Modifier.onPreviewKeyEvent {
-                            if (it.type == KeyEventType.KeyUp) {
-                                if (listOf(Key.Enter, Key.DirectionCenter).contains(it.key)) {
-                                    return@onPreviewKeyEvent false
+                        Modifier
+                            .width(118.dp)
+                            .fillMaxHeight()
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyUp) {
+                                    if (listOf(Key.Enter, Key.DirectionCenter).contains(event.key)) {
+                                        return@onPreviewKeyEvent false
+                                    }
+                                    return@onPreviewKeyEvent true
                                 }
-                                return@onPreviewKeyEvent true
+                                if (event.key == Key.DirectionRight) {
+                                    focusState = MenuFocusState.Menu
+                                }
+                                false
+                            },
+                    verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+                    contentPadding = PaddingValues(vertical = 12.dp),
+                ) {
+                    itemsIndexed(
+                        items = VideoPlayerMenuNavItem.entries,
+                        key = { _, item -> item.name },
+                    ) { index, item ->
+                        val selected = selectedNavItem == item
+                        Surface(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp)
+                                    .then(
+                                        if (index == 0) {
+                                            Modifier.focusRequester(navFocusRequester)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .onFocusChanged {
+                                        if (it.hasFocus) {
+                                            selectedNavItem = item
+                                            focusState = MenuFocusState.MenuNav
+                                        }
+                                    }
+                                    .touchClickable(
+                                        onClick = {
+                                            selectedNavItem = item
+                                            focusState = MenuFocusState.Menu
+                                        },
+                                    ),
+                            onClick = {
+                                selectedNavItem = item
+                                focusState = MenuFocusState.Menu
+                            },
+                            shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(21.dp)),
+                            colors =
+                                ClickableSurfaceDefaults.colors(
+                                    containerColor =
+                                        if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+                                        },
+                                    contentColor =
+                                        if (selected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                ),
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = item.displayName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                )
                             }
-                            if (it.key == Key.DirectionLeft) focusState = MenuFocusState.Menu
-                            false
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier.fillMaxHeight(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MenuList(
+                        uiState = uiState,
+                        selectedNavMenu = selectedNavItem,
+                        onResolutionChange = onResolutionChange,
+                        onCodecChange = onCodecChange,
+                        onPlaySpeedChange = onPlaySpeedChange,
+                        onAspectRatioChange = onAspectRatioChange,
+                        onAudioChange = onAudioChange,
+                        onDanmakuSwitchChange = onDanmakuSwitchChange,
+                        onDanmakuSizeChange = onDanmakuSizeChange,
+                        onDanmakuOpacityChange = onDanmakuOpacityChange,
+                        onDanmakuSpeedFactorChange = onDanmakuSpeedFactorChange,
+                        onDanmakuAreaChange = onDanmakuAreaChange,
+                        onDanmakuMaskChange = onDanmakuMaskChange,
+                        onDanmakuBlockColorfulEnabledChange = onDanmakuBlockColorfulEnabledChange,
+                        onDanmakuBlockRepeatEnabledChange = onDanmakuBlockRepeatEnabledChange,
+                        onDanmakuBlockByUserFilterEnabledChange = onDanmakuBlockByUserFilterEnabledChange,
+                        onDanmakuAiCloudLevelChange = onDanmakuAiCloudLevelChange,
+                        onFocusStateChange = { state ->
+                            // 子菜单旧的“右键返回导航”逻辑在这里忽略，真正返回由焦点左移触发
+                            if (state != MenuFocusState.MenuNav) {
+                                focusState = state
+                            }
                         },
-                    items = VideoPlayerMenuNavItem.entries,
-                    selected = selectedNavItem,
-                    isFocusing = focusState == MenuFocusState.MenuNav,
-                    label = { it.displayName },
-                    icon = { it.icon },
-                    onSelectedChanged = { selectedNavItem = it },
-                )
+                        onSubtitleChange = onSubtitleChange,
+                        onSubtitleSizeChange = onSubtitleSizeChange,
+                        onSubtitleBackgroundOpacityChange = onSubtitleBackgroundOpacityChange,
+                        onSubtitleBottomPadding = onSubtitleBottomPadding,
+                    )
+                }
             }
         }
     }
 }
 
-/**
- * 根据选中的导航项渲染对应菜单面板。
- */
 @Composable
 @Suppress("LongParameterList")
 private fun MenuList(
@@ -287,11 +351,11 @@ private fun MenuList(
                 )
 
             VideoPlayerMenuNavItem.Danmaku -> {
-                // 将 danmaku 模块 DanmakuType 映射为 data 模块 DanmakuType
                 val dataTypes =
                     uiState.danmakuState.enabledTypes.mapNotNull { entity ->
-                        runCatching { dev.frost819.newbv.data.datastore.DanmakuType.entries[entity.ordinal] }
-                            .getOrNull()
+                        runCatching {
+                            dev.frost819.newbv.data.datastore.DanmakuType.entries[entity.ordinal]
+                        }.getOrNull()
                     }
                 DanmakuMenuList(
                     currentEnabledTypes = dataTypes,
