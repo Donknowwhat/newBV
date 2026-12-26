@@ -46,7 +46,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -829,17 +828,11 @@ private fun MainCommentItem(
             modifier
                 .fillMaxWidth()
                 .clip(cardShape)
-                .background(if (focused) FocusBlueCard else CardBg)
+                .background(if (focused) Color(0xFF2E3238) else CardBg)
                 .border(
-                    width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) AccentCyan else Color.Transparent,
+                    width = 1.dp,
+                    color = if (focused) Color.White else Color.Transparent,
                     shape = cardShape,
-                )
-                .shadow(
-                    elevation = if (focused) 10.dp else 0.dp,
-                    shape = cardShape,
-                    ambientColor = AccentCyan,
-                    spotColor = AccentCyan,
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
@@ -1042,17 +1035,11 @@ private fun ReplyRootCard(
                 .fillMaxWidth()
                 .onFocusChanged { focused = it.isFocused }
                 .clip(cardShape)
-                .background(if (focused) FocusBlueCard else CardBg)
+                .background(if (focused) Color(0xFF2E3238) else CardBg)
                 .border(
-                    width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) AccentCyan else Color.Transparent,
+                    width = 1.dp,
+                    color = if (focused) Color.White else Color.Transparent,
                     shape = cardShape,
-                )
-                .shadow(
-                    elevation = if (focused) 10.dp else 0.dp,
-                    shape = cardShape,
-                    ambientColor = AccentCyan,
-                    spotColor = AccentCyan,
                 )
                 .onPreviewKeyEvent { event ->
                     val isConfirm = event.key == Key.Enter || event.key == Key.DirectionCenter
@@ -1200,17 +1187,11 @@ private fun ReplyDetailItem(
             Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(if (focused) FocusBlueCard else Color.Transparent)
+                .background(if (focused) Color(0xFF2E3238) else Color.Transparent)
                 .border(
-                    width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) AccentCyan else Color.Transparent,
+                    width = 1.dp,
+                    color = if (focused) Color.White else Color.Transparent,
                     shape = shape,
-                )
-                .shadow(
-                    elevation = if (focused) 8.dp else 0.dp,
-                    shape = shape,
-                    ambientColor = AccentCyan,
-                    spotColor = AccentCyan,
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
@@ -1300,7 +1281,7 @@ private fun ReplyDetailItem(
                                         .clip(picShape)
                                         .border(
                                             width = 1.dp,
-                                            color = if (picFocused) AccentCyan else Color.Transparent,
+                                            color = if (picFocused) Color.White else Color.Transparent,
                                             shape = picShape,
                                         )
                                         .onFocusChanged { picFocused = it.isFocused }
@@ -1885,15 +1866,9 @@ private fun SortChip(
                 .clip(shape)
                 .background(containerColor)
                 .border(
-                    width = if (focused) 2.dp else 0.dp,
-                    color = if (focused) AccentCyan else Color.Transparent,
+                    width = if (focused) 1.dp else 0.dp,
+                    color = if (focused) Color.White else Color.Transparent,
                     shape = shape,
-                )
-                .shadow(
-                    elevation = if (focused) 8.dp else 0.dp,
-                    shape = shape,
-                    ambientColor = AccentCyan,
-                    spotColor = AccentCyan,
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
@@ -1931,15 +1906,9 @@ private fun BackCircleButton(onClick: () -> Unit) {
                 .clip(shape)
                 .background(if (focused) AccentCyan else Color(0xFFE6F5FF))
                 .border(
-                    width = if (focused) 2.dp else 0.dp,
+                    width = if (focused) 1.dp else 0.dp,
                     color = if (focused) Color.White else Color.Transparent,
                     shape = shape,
-                )
-                .shadow(
-                    elevation = if (focused) 8.dp else 0.dp,
-                    shape = shape,
-                    ambientColor = AccentCyan,
-                    spotColor = AccentCyan,
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
@@ -1981,15 +1950,9 @@ private fun IconButtonSurface(
                 .clip(shape)
                 .background(if (focused) FocusTagBg else Color(0xFF2D3036))
                 .border(
-                    width = if (focused) 2.dp else 0.dp,
-                    color = if (focused) AccentCyan else Color.Transparent,
+                    width = if (focused) 1.dp else 0.dp,
+                    color = if (focused) Color.White else Color.Transparent,
                     shape = shape,
-                )
-                .shadow(
-                    elevation = if (focused) 8.dp else 0.dp,
-                    shape = shape,
-                    ambientColor = AccentCyan,
-                    spotColor = AccentCyan,
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
@@ -2032,14 +1995,8 @@ private fun SmallActionButton(
                 .background(if (focused) FocusBlueCard else Color.Transparent)
                 .border(
                     width = if (focused) 1.dp else 0.dp,
-                    color = if (focused) AccentCyan else Color.Transparent,
+                    color = if (focused) Color.White else Color.Transparent,
                     shape = shape,
-                )
-                .shadow(
-                    elevation = if (focused) 6.dp else 0.dp,
-                    shape = shape,
-                    ambientColor = AccentCyan,
-                    spotColor = AccentCyan,
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
@@ -2107,15 +2064,9 @@ private fun PillButton(
                 .clip(shape)
                 .background(bg)
                 .border(
-                    width = if (focused) 2.dp else 0.dp,
-                    color = if (focused) AccentCyan else Color.Transparent,
+                    width = if (focused) 1.dp else 0.dp,
+                    color = if (focused) Color.White else Color.Transparent,
                     shape = shape,
-                )
-                .shadow(
-                    elevation = if (focused) 8.dp else 0.dp,
-                    shape = shape,
-                    ambientColor = AccentCyan,
-                    spotColor = AccentCyan,
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
