@@ -1310,9 +1310,11 @@ private fun ComposerOverlay(
                                                 shape = shape,
                                             )
                                             .onFocusChanged { focused = it.isFocused }
-                                            .touchClickable {
-                                                onTextChange(text + emote.text)
-                                            },
+                                            .touchClickable(
+    onClick = {
+        onTextChange(text + emote.text)
+    },
+)
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (emote.url.isNotBlank()) {
