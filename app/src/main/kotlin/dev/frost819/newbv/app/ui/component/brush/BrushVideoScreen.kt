@@ -265,7 +265,6 @@ fun BrushVideoScreen(
         }
     }
 
-    // 左侧栏动画出现后再请求焦点
     LaunchedEffect(showLeftPanel) {
         if (showLeftPanel) {
             delay(60)
@@ -315,9 +314,7 @@ fun BrushVideoScreen(
                     val isUp = event.type == KeyEventType.KeyUp
                     val isOk = event.key == Key.Enter || event.key == Key.DirectionCenter
                     val keyCode = event.nativeKeyEvent.keyCode
-                    val isMenuKey =
-                        keyCode == android.view.KeyEvent.KEYCODE_MENU ||
-                            keyCode == android.view.KeyEvent.KEYCODE_TV_MENU
+                    val isMenuKey = keyCode == android.view.KeyEvent.KEYCODE_MENU
 
                     // 长按 OK 2倍速
                     if (isOk && !showMenuPanel && !showLeftPanel) {
