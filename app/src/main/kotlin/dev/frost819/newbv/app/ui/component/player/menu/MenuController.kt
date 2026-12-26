@@ -1065,4 +1065,130 @@ private fun SubOptionRow(
                     } else {
                         Color.Transparent
                     },
-                content
+                contentColor = ItemTextColor,
+                focusedContainerColor = ItemFocusColor,
+                focusedContentColor = ItemTextColor,
+            ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (option.selected) "✓" else "  ",
+                style = MaterialTheme.typography.titleMedium,
+                color = ItemTextColor,
+                modifier = Modifier.width(24.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = option.label,
+                style = MaterialTheme.typography.titleMedium,
+                color = ItemTextColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingRow(
+    spec: SettingSpec,
+    focusedKey: String?,
+    onFocused: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focused = focusedKey == spec.key
+
+    Surface(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .onFocusChanged { if (it.isFocused) onFocused(spec.key) }
+                .onPreviewKeyEvent { event ->
+                    when (event.key) {
+                        Key.DirectionLeft -> {
+                            val action = spec.onLeft
+                            if (action != null) {
+                                if (event.type == KeyEventType.KeyDown) action()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+
+                        Key.DirectionRight -> {
+                            val action = spec.onRight
+                            if (action != null) {
+                                if (event.type == KeyEventType.KeyDown) action()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+
+                        else -> false
+                    }
+                }
+                .touchClickable(onClick = spec.onClick),
+        onClick = spec.onClick,
+        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
+        colors =
+            ClickableSurfaceDefaults.colors(
+                containerColor =
+                    when {
+                        focused -> ItemFocusColor
+                        spec.selected -> ItemFocusColor.copy(alpha = 0.55f)
+                        else -> Color.Transparent
+                    },
+                contentColor = ItemTextColor,
+                focusedContainerColor = ItemFocusColor,
+                focusedContentColor = ItemTextColor,
+            ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = spec.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ItemTextColor,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!spec.subtitle.isNullOrBlank()) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = spec.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ItemSubTextColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(12.dp))
+
+            Text(
+                text = spec.value,
+                style = MaterialTheme.typography.titleMedium,
+                color = ItemValueColor,
+                maxLines = 1,
+            )
+
+            if (spec.showArrow) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "›",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = ItemValueColor,
+                )
+            }
+        }
+    }
+}
