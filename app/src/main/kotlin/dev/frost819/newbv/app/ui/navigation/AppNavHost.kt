@@ -4,7 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import dev.frost819.newbv.app.ui.component.brush.BrushVideoScreen
 import dev.frost819.newbv.app.ui.screen.detail.videoDetailScreen
 import dev.frost819.newbv.app.ui.screen.home.homeScreen
 import dev.frost819.newbv.app.ui.screen.live.liveAreaScreen
@@ -55,6 +57,17 @@ fun AppNavHost(
         // ── 主流程 ────────────────────────────────────────────────────
         homeScreen(navController)
         searchResultScreen(navController)
+
+        // ── 刷刷视频流 ───────────────────────────────────────────────
+        composable<BrushVideoRoute> {
+            BrushVideoScreen(
+                onExit = {
+                    if (!navController.popBackStack()) {
+                        navController.navigate(HomeRoute)
+                    }
+                },
+            )
+        }
 
         // ── 视频详情 ─────────────────────────────────────────────────
         videoDetailScreen(navController)
