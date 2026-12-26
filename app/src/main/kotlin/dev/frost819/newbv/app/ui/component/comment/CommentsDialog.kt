@@ -1314,7 +1314,7 @@ private fun ComposerOverlay(
     onClick = {
         onTextChange(text + emote.text)
     },
-)
+)，
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (emote.url.isNotBlank()) {
