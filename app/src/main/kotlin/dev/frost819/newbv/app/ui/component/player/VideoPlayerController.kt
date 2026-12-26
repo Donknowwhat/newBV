@@ -3,14 +3,17 @@ package dev.frost819.newbv.app.ui.component.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -53,22 +57,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * 播放器根控制器。
- *
- * 管理所有覆盖层的可见性和焦点路由，处理 D-pad 按键事件、seek 加速、
- * 自定义快捷键、以及视频列表/菜单/相关信息控制器之间的协调。
- *
- * 布局层次（从底到顶）：
- * 1. content() — 视频画面 + 弹幕层
- * 2. BottomSubtitle — 字幕文本
- * 3. SkipTips — 跳转提示
- * 4. PlayStateTips — 播放状态提示
- * 5. RelatedVideosController — 相关视频
- * 6. ControllerVideoInfo — 信息栏 + 进度条 + 按钮
- * 7. VideoListController — 分集列表
- * 8. MenuController — 设置菜单
- */
 @Composable
 @Suppress("LongParameterList", "CyclomaticComplexMethod")
 fun VideoPlayerController(
@@ -107,7 +95,10 @@ fun VideoPlayerController(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // 覆盖层可见性
+    var videoRotation by remember { mutableIntStateOf(0) }
+    var videoMirrored by remember { mutableStateOf(false) }
+    var showPlayerDebugInfo by remember { mutableStateOf(Prefs.showPlayerDebugInfo) }
+
     var showListController by remember { mutableStateOf(false) }
     var showMenuController by remember { mutableStateOf(false) }
     var showInfoSeekController by remember { mutableStateOf(false) }
@@ -121,17 +112,16 @@ fun VideoPlayerController(
         }
     }
 
-    // Seek 加速状态
+    val menuReservedEndWidth = if (showMenuController) 458.dp else 0.dp
+
     var goTime by remember { mutableLongStateOf(0L) }
     var isSeeking by remember { mutableStateOf(false) }
     var seekChangeCount by remember { mutableLongStateOf(0L) }
     var lastSeekChangeTime by remember { mutableLongStateOf(0L) }
     var seekCountdown: Job? by remember { mutableStateOf(null) }
 
-    // 常显进度条
     var showPersistentSeek by remember { mutableStateOf(Prefs.showPersistentSeek) }
 
-    // 手势状态
     val gestureTipState = rememberGestureTipState()
     var currentBrightness by remember { mutableFloatStateOf(-1f) }
 
@@ -160,12 +150,10 @@ fun VideoPlayerController(
         lastSeekChangeTime = System.currentTimeMillis()
     }
 
-    /** 隐藏信息栏 + 进度条控制器。 */
     fun hideController() {
         showInfoSeekController = false
     }
 
-    // 控制器自动隐藏：可见时 5 秒无交互自动收起，输入入口调用 onInteraction 续期
     val onInteraction =
         rememberControllerAutoHide(
             visible = showInfoSeekController,
@@ -218,14 +206,6 @@ fun VideoPlayerController(
         showRelatedVideosController = false
     }
 
-    /**
-     * 显示自定义快捷键触发提示浮层。
-     *
-     * 复用 [PlayerTip] 组件显示动作名称，定时结束后自动消失。
-     * 快捷键提示始终显示，新的提示会覆盖旧提示。
-     *
-     * 对于开关类/参数类动作，[status] 会追加在动作名称后面（如"字幕：开"）。
-     */
     fun showShortcutTip(
         action: PlayerCustomShortcutAction,
         status: String? = null,
@@ -236,7 +216,6 @@ fun VideoPlayerController(
     }
 
     fun executeCustomShortcut(action: PlayerCustomShortcutAction) {
-        // PGC 默认走详情页且无 UP/相关视频，对应的路由类快捷键直接禁用并提示
         if (isPgc && action in pgcUnsupportedShortcutActions) {
             showShortcutTip(action, "番剧不支持")
             return
@@ -303,15 +282,12 @@ fun VideoPlayerController(
     fun handleKeyEvent(event: KeyEvent): Boolean {
         val confirmKeys = listOf(Key.DirectionCenter, Key.Enter, Key.Spacebar)
 
-        // 非 confirm 键的 KeyUp 事件消费掉
         if (event.type == KeyEventType.KeyUp && event.key !in confirmKeys) {
             return true
         }
 
-        // 自定义快捷键
         if (handleCustomShortcut(event)) return true
 
-        // 始终生效的按键（KeyUp 已被顶层过滤，此处均为 KeyDown）
         when (event.key) {
             Key.Back -> {
                 if (showClickableControllers) {
@@ -344,7 +320,6 @@ fun VideoPlayerController(
             }
         }
 
-        // 覆盖层未打开时的按键（KeyUp 已被顶层过滤，此处均为 KeyDown）
         if (!showClickableControllers) {
             when (event.key) {
                 in confirmKeys -> {
@@ -421,7 +396,8 @@ fun VideoPlayerController(
                             onDoubleTap = { onPlay() },
                             onSeekDelta = { deltaMs ->
                                 if (!isSeeking) goTime = seekerState.value.currentTime
-                                goTime = (goTime + deltaMs).coerceIn(0L, seekerState.value.totalDuration)
+                                goTime =
+                                    (goTime + deltaMs).coerceIn(0L, seekerState.value.totalDuration)
                                 isSeeking = true
                                 showInfoSeekController = true
                                 startSeekCountdown()
@@ -430,7 +406,8 @@ fun VideoPlayerController(
                             onBrightnessChange = { deltaY ->
                                 val activity = context as? android.app.Activity
                                 if (activity != null) {
-                                    currentBrightness = adjustBrightness(activity, deltaY, currentBrightness)
+                                    currentBrightness =
+                                        adjustBrightness(activity, deltaY, currentBrightness)
                                     gestureTipState.value =
                                         GestureTipState(
                                             isActive = true,
@@ -458,175 +435,210 @@ fun VideoPlayerController(
                     gestureTipState = gestureTipState,
                 ),
     ) {
-        // 播放器画面与覆盖层始终基于黑色背景，固定使用深色主题，
-        // 避免浅色应用下默认取色变成深色文字叠在黑底上不可见。
-        // surfaceColor = Black：BVTheme 内部的 TvSurface 默认会用 colorScheme.surface
-        // （深灰 #222222）铺满整屏，导致 4:3 视频在 16:9 屏上左右留白呈灰色。
-        BVTheme(
-            themeMode = ThemeMode.Dark,
-            density = LocalDensity.current.density,
-            surfaceColor = Color.Black,
+        CompositionLocalProvider(
+            LocalMenuReservedEndWidth provides menuReservedEndWidth,
         ) {
-            // 视频画面 + 弹幕层
-            content()
-
-            // 调试信息
-            if (Prefs.showPlayerDebugInfo) {
+            BVTheme(
+                themeMode = ThemeMode.Dark,
+                density = LocalDensity.current.density,
+                surfaceColor = Color.Black,
+            ) {
                 Box(
                     modifier =
                         Modifier
-                            .align(androidx.compose.ui.Alignment.TopStart)
-                            .padding(8.dp)
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(Color.Black.copy(alpha = 0.5f)),
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                rotationZ = videoRotation.toFloat()
+                                scaleX = if (videoMirrored) -1f else 1f
+                            },
                 ) {
-                    Text(
-                        modifier = Modifier.padding(8.dp),
-                        text = seekerState.value.debugInfo,
-                        color = Color.White,
-                        style = MaterialTheme.typography.bodySmall,
+                    content()
+                }
+
+                if (showPlayerDebugInfo) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(Color.Black.copy(alpha = 0.5f)),
+                    ) {
+                        Text(
+                            modifier = Modifier.padding(8.dp),
+                            text = seekerState.value.debugInfo,
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+
+                if (showPersistentSeek && !showInfoSeekController) {
+                    VideoProgressSeek(
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(end = menuReservedEndWidth),
+                        duration = seekerState.value.totalDuration,
+                        position = seekerState.value.currentTime,
+                        bufferedPercentage = seekerState.value.bufferedPercentage,
+                        isPersistentSeek = true,
                     )
                 }
-            }
 
-            // 常显进度条
-            if (showPersistentSeek && !showInfoSeekController) {
-                VideoProgressSeek(
-                    modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter),
-                    duration = seekerState.value.totalDuration,
-                    position = seekerState.value.currentTime,
-                    bufferedPercentage = seekerState.value.bufferedPercentage,
-                    isPersistentSeek = true,
+                if (uiState.subtitleId != -1L) {
+                    BottomSubtitle(
+                        subtitleData = uiState.subtitleData,
+                        currentTime = seekerState.value.currentTime,
+                        fontSize =
+                            androidx.compose.ui.unit.TextUnit(
+                                uiState.subtitleState.fontSize.toFloat(),
+                                androidx.compose.ui.unit.TextUnitType.Sp,
+                            ),
+                        opacity = uiState.subtitleState.opacity,
+                        padding =
+                            androidx.compose.ui.unit
+                                .Dp(uiState.subtitleState.bottomPadding.toFloat()),
+                    )
+                }
+
+                SkipTips(
+                    showBackToStart = uiState.showBackToStart,
+                    showSkipToNextEp = uiState.showSkipToNextEp,
+                    showPreviewTip = uiState.showPreviewTip,
+                    shortcutTipText = uiState.shortcutTipText,
+                )
+
+                PlayStateTips(
+                    isPlaying = uiState.playerState == PlayerState.Playing,
+                    isBuffering = uiState.isBuffering,
+                    errorMessage = uiState.playerState.errorMessage,
+                )
+
+                GestureTip(
+                    state = gestureTipState.value,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+
+                RelatedVideosController(
+                    show = showRelatedVideosController,
+                    relatedVideos = uiState.relatedVideos,
+                    onVideoClicked = { video ->
+                        showRelatedVideosController = false
+                        onRelatedVideoClicked(video)
+                    },
+                )
+
+                ControllerVideoInfo(
+                    modifier = Modifier.focusable(),
+                    show = showInfoSeekController,
+                    isSeeking = isSeeking,
+                    goTime = goTime,
+                    seekerState = seekerState.value,
+                    title = uiState.title,
+                    clock = uiState.clock,
+                    onlineWatching = uiState.onlineWatching,
+                    videoShot = uiState.videoShot,
+                    videoShotCache = videoShotCache,
+                    isPgc = isPgc,
+                    danmakuEnabled = uiState.danmakuState.enabledTypes.isNotEmpty(),
+                    isLooping = isLooping,
+                    onDirectionLeft = ::onDirectionLeft,
+                    onDirectionRight = ::onDirectionRight,
+                    onSeekGoTime = ::onSeekGoTime,
+                    onSeekToPosition = ::onSeekToPosition,
+                    onPlayPause = { onPlay() },
+                    onDanmakuSwitchChange = { onToggleDanmaku() },
+                    onShowSettings = { showMenuController = true },
+                    onShowRelatedVideos = { showRelatedVideosController = true },
+                    onGoToVideoInfo = onGoToVideoDetail,
+                    onToggleLoop = { onToggleLoop() },
+                    onGoToUpPage = onGoToUpPage,
+                    onShowInteraction = onShowInteraction,
+                    onShowComments = onShowComments,
+                )
+
+                VideoListController(
+                    show = showListController,
+                    currentCid = uiState.cid,
+                    videoList = uiState.videoList,
+                    onPlayNewVideo = onPlayNewVideo,
+                )
+
+                MenuController(
+                    show = showMenuController,
+                    uiState = uiState,
+                    isLooping = isLooping,
+                    onToggleLoop = onToggleLoop,
+                    showDebugInfo = showPlayerDebugInfo,
+                    onToggleDebugInfo = {
+                        val next = !showPlayerDebugInfo
+                        showPlayerDebugInfo = next
+                        Prefs.showPlayerDebugInfo = next
+                    },
+                    rotationDegrees = videoRotation,
+                    onRotationChange = { videoRotation = it },
+                    mirrored = videoMirrored,
+                    onMirrorChange = { videoMirrored = it },
+                    onResolutionChange = {
+                        onMediaProfileSettingChange(MediaProfileSettingAction.SetQuality(it))
+                    },
+                    onCodecChange = {
+                        onMediaProfileSettingChange(MediaProfileSettingAction.SetVideoCodec(it))
+                    },
+                    onAspectRatioChange = onAspectRatioChange,
+                    onPlaySpeedChange = onPlaySpeedChange,
+                    onAudioChange = {
+                        onMediaProfileSettingChange(MediaProfileSettingAction.SetAudio(it))
+                    },
+                    onDanmakuSwitchChange = { types ->
+                        val entityTypes =
+                            types.mapNotNull {
+                                runCatching {
+                                    dev.frost819.newbv.danmaku.entity.DanmakuType.entries[it.ordinal]
+                                }.getOrNull()
+                            }
+                        onDanmakuSettingChange(DanmakuSettingAction.SetEnabledTypes(entityTypes))
+                    },
+                    onDanmakuSizeChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetScale(it))
+                    },
+                    onDanmakuOpacityChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetOpacity(it))
+                    },
+                    onDanmakuSpeedFactorChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetSpeedFactor(it))
+                    },
+                    onDanmakuAreaChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetArea(it))
+                    },
+                    onDanmakuMaskChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetMaskEnabled(it))
+                    },
+                    onDanmakuBlockColorfulEnabledChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetBlockColorfulEnabled(it))
+                    },
+                    onDanmakuBlockRepeatEnabledChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetBlockRepeatEnabled(it))
+                    },
+                    onDanmakuBlockByUserFilterEnabledChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetBlockByUserFilterEnabled(it))
+                    },
+                    onDanmakuAiCloudLevelChange = {
+                        onDanmakuSettingChange(DanmakuSettingAction.SetAiCloudLevel(it))
+                    },
+                    onSubtitleChange = { subtitle -> onSubtitleChange(subtitle) },
+                    onSubtitleSizeChange = {
+                        onSubtitleSettingChange(SubtitleSettingAction.SetFontSize(it))
+                    },
+                    onSubtitleBackgroundOpacityChange = {
+                        onSubtitleSettingChange(SubtitleSettingAction.SetOpacity(it))
+                    },
+                    onSubtitleBottomPadding = {
+                        onSubtitleSettingChange(SubtitleSettingAction.SetBottomPadding(it))
+                    },
                 )
             }
-
-            // 字幕
-            if (uiState.subtitleId != -1L) {
-                BottomSubtitle(
-                    subtitleData = uiState.subtitleData,
-                    currentTime = seekerState.value.currentTime,
-                    fontSize =
-                        androidx.compose.ui.unit.TextUnit(
-                            uiState.subtitleState.fontSize.toFloat(),
-                            androidx.compose.ui.unit.TextUnitType.Sp,
-                        ),
-                    opacity = uiState.subtitleState.opacity,
-                    padding =
-                        androidx.compose.ui.unit
-                            .Dp(uiState.subtitleState.bottomPadding.toFloat()),
-                )
-            }
-
-            // 跳转提示
-            SkipTips(
-                showBackToStart = uiState.showBackToStart,
-                showSkipToNextEp = uiState.showSkipToNextEp,
-                showPreviewTip = uiState.showPreviewTip,
-                shortcutTipText = uiState.shortcutTipText,
-            )
-
-            // 播放状态提示
-            PlayStateTips(
-                isPlaying = uiState.playerState == PlayerState.Playing,
-                isBuffering = uiState.isBuffering,
-                errorMessage = uiState.playerState.errorMessage,
-            )
-
-            // 手势提示（亮度/音量/倍速反馈）
-            GestureTip(
-                state = gestureTipState.value,
-                modifier = Modifier.align(Alignment.Center),
-            )
-
-            // 相关视频
-            RelatedVideosController(
-                show = showRelatedVideosController,
-                relatedVideos = uiState.relatedVideos,
-                onVideoClicked = { video ->
-                    // 选中即收起浮层；否则切视频后浮层仍停留在屏幕上，
-                    // 焦点与旧列表会残留在新视频画面上
-                    showRelatedVideosController = false
-                    onRelatedVideoClicked(video)
-                },
-            )
-
-            // 信息栏 + 进度条 + 按钮
-            ControllerVideoInfo(
-                modifier = Modifier.focusable(),
-                show = showInfoSeekController,
-                isSeeking = isSeeking,
-                goTime = goTime,
-                seekerState = seekerState.value,
-                title = uiState.title,
-                clock = uiState.clock,
-                onlineWatching = uiState.onlineWatching,
-                videoShot = uiState.videoShot,
-                videoShotCache = videoShotCache,
-                isPgc = isPgc,
-                danmakuEnabled = uiState.danmakuState.enabledTypes.isNotEmpty(),
-                isLooping = isLooping,
-                onDirectionLeft = ::onDirectionLeft,
-                onDirectionRight = ::onDirectionRight,
-                onSeekGoTime = ::onSeekGoTime,
-                onSeekToPosition = ::onSeekToPosition,
-                onPlayPause = { onPlay() },
-                onDanmakuSwitchChange = { onToggleDanmaku() },
-                onShowSettings = { showMenuController = true },
-                onShowRelatedVideos = { showRelatedVideosController = true },
-                onGoToVideoInfo = onGoToVideoDetail,
-                onToggleLoop = { onToggleLoop() },
-                onGoToUpPage = onGoToUpPage,
-                onShowInteraction = onShowInteraction,
-                onShowComments = onShowComments,
-            )
-
-            // 分集列表
-            // 切换视频后保持列表展开，方便连续选集；按返回键收起
-            VideoListController(
-                show = showListController,
-                currentCid = uiState.cid,
-                videoList = uiState.videoList,
-                onPlayNewVideo = onPlayNewVideo,
-            )
-
-            // 设置菜单
-            MenuController(
-                show = showMenuController,
-                uiState = uiState,
-                onResolutionChange = { onMediaProfileSettingChange(MediaProfileSettingAction.SetQuality(it)) },
-                onCodecChange = { onMediaProfileSettingChange(MediaProfileSettingAction.SetVideoCodec(it)) },
-                onAspectRatioChange = onAspectRatioChange,
-                onPlaySpeedChange = onPlaySpeedChange,
-                onAudioChange = { onMediaProfileSettingChange(MediaProfileSettingAction.SetAudio(it)) },
-                onDanmakuSwitchChange = { types ->
-                    // data DanmakuType → danmaku entity DanmakuType
-                    val entityTypes =
-                        types.mapNotNull {
-                            runCatching { dev.frost819.newbv.danmaku.entity.DanmakuType.entries[it.ordinal] }
-                                .getOrNull()
-                        }
-                    onDanmakuSettingChange(DanmakuSettingAction.SetEnabledTypes(entityTypes))
-                },
-                onDanmakuSizeChange = { onDanmakuSettingChange(DanmakuSettingAction.SetScale(it)) },
-                onDanmakuOpacityChange = { onDanmakuSettingChange(DanmakuSettingAction.SetOpacity(it)) },
-                onDanmakuSpeedFactorChange = { onDanmakuSettingChange(DanmakuSettingAction.SetSpeedFactor(it)) },
-                onDanmakuAreaChange = { onDanmakuSettingChange(DanmakuSettingAction.SetArea(it)) },
-                onDanmakuMaskChange = { onDanmakuSettingChange(DanmakuSettingAction.SetMaskEnabled(it)) },
-                onDanmakuBlockColorfulEnabledChange = {
-                    onDanmakuSettingChange(DanmakuSettingAction.SetBlockColorfulEnabled(it))
-                },
-                onDanmakuBlockRepeatEnabledChange = {
-                    onDanmakuSettingChange(DanmakuSettingAction.SetBlockRepeatEnabled(it))
-                },
-                onDanmakuBlockByUserFilterEnabledChange = {
-                    onDanmakuSettingChange(DanmakuSettingAction.SetBlockByUserFilterEnabled(it))
-                },
-                onDanmakuAiCloudLevelChange = { onDanmakuSettingChange(DanmakuSettingAction.SetAiCloudLevel(it)) },
-                onSubtitleChange = { subtitle -> onSubtitleChange(subtitle) },
-                onSubtitleSizeChange = { onSubtitleSettingChange(SubtitleSettingAction.SetFontSize(it)) },
-                onSubtitleBackgroundOpacityChange = { onSubtitleSettingChange(SubtitleSettingAction.SetOpacity(it)) },
-                onSubtitleBottomPadding = { onSubtitleSettingChange(SubtitleSettingAction.SetBottomPadding(it)) },
-            )
         }
     }
 }
