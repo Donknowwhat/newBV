@@ -417,7 +417,7 @@ private fun MenuControllerContent(
                 val tracks = listOf(offSubtitle) + uiState.subtitleList
                 tracks.map { track ->
                     val label =
-                        if (track.id == -1L) {
+                        if (track.id == -1) {
                             "关闭"
                         } else {
                             track.langDoc.ifBlank { track.lang }.ifBlank { "字幕 ${track.id}" }
