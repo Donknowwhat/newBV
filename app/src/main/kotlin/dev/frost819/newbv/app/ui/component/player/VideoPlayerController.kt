@@ -113,6 +113,7 @@ fun VideoPlayerController(
         }
     }
 
+    // 设置面板出现时预留 458dp；评论区由 CommentsDialog 自己通知，无法从该控制器直接感知
     val menuReservedEndWidth = if (showMenuController) 458.dp else 0.dp
 
     var goTime by remember { mutableLongStateOf(0L) }
