@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,19 +17,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -54,6 +57,7 @@ import dev.frost819.newbv.data.datastore.Audio
 import dev.frost819.newbv.data.datastore.DanmakuType
 import dev.frost819.newbv.data.datastore.VideoCodec
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.round
 
@@ -64,8 +68,9 @@ private val NavTextColor = Color(0xFFD7E1EA)
 private val ItemTextColor = Color(0xFFF0F5FA)
 private val ItemSubTextColor = Color(0xFFA5B2BF)
 private val ItemValueColor = Color(0xFFD6E1EB)
-private val ItemFocusColor = Color(0xFF1C6E99)
-private val NavFocusBg = Color(0xFF2A3B4D)
+private val ItemFocusColor = Color(0xFF2580AA)
+private val NavFocusBg = Color(0xFF2B82AD)
+private val FocusGlow = Color(0xFF7FD8FF)
 
 private val PanelWidth = 430.dp
 
@@ -242,23 +247,26 @@ private fun MenuControllerContent(
     var focusedKey by remember { mutableStateOf<String?>(null) }
     var subPage by remember { mutableStateOf<SubPage?>(null) }
 
+    val scope = rememberCoroutineScope()
     val navFocusRequester = remember { FocusRequester() }
     val subFocusRequester = remember { FocusRequester() }
     val rightFirstFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(show, subPage) {
-        if (!show) return@LaunchedEffect
-        for (attempt in 0 until 5) {
-            delay(if (attempt == 0) 80L else 100L)
-            val success =
-                runCatching {
-                    when {
-                        subPage != null -> subFocusRequester.requestFocus()
-                        focusState == MenuFocusState.Menu -> rightFirstFocusRequester.requestFocus()
-                        else -> navFocusRequester.requestFocus()
-                    }
-                }.isSuccess
-            if (success) break
+    LaunchedEffect(show) {
+        if (show) {
+            delay(120)
+            runCatching { navFocusRequester.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(selectedCategory) {
+        focusedKey = null
+    }
+
+    LaunchedEffect(subPage) {
+        if (show && subPage != null) {
+            delay(60)
+            runCatching { subFocusRequester.requestFocus() }
         }
     }
 
@@ -709,6 +717,11 @@ private fun MenuControllerContent(
                         subPage != null
                     ) {
                         subPage = null
+                        focusState = MenuFocusState.Menu
+                        scope.launch {
+                            delay(50)
+                            runCatching { rightFirstFocusRequester.requestFocus() }
+                        }
                         true
                     } else {
                         false
@@ -738,35 +751,20 @@ private fun MenuControllerContent(
 
                     Spacer(Modifier.height(14.dp))
 
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .verticalScroll(rememberScrollState()),
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (options.isEmpty()) {
-                            Text(
-                                text = "暂无可选项",
-                                color = ItemSubTextColor,
-                                modifier = Modifier.padding(vertical = 12.dp),
+                        itemsIndexed(options, key = { _, option -> option.key }) { index, option ->
+                            SubOptionRow(
+                                option = option,
+                                modifier =
+                                    if (index == selectedIndex) {
+                                        Modifier.focusRequester(subFocusRequester)
+                                    } else {
+                                        Modifier
+                                    },
                             )
-                        } else {
-                            options.forEachIndexed { index, option ->
-                                SubOptionRow(
-                                    option = option,
-                                    onFocused = { focusState = MenuFocusState.Menu },
-                                    modifier =
-                                        Modifier.then(
-                                            if (index == selectedIndex) {
-                                                Modifier.focusRequester(subFocusRequester)
-                                            } else {
-                                                Modifier
-                                            },
-                                        ),
-                                )
-                            }
                         }
                     }
                 }
@@ -783,66 +781,85 @@ private fun MenuControllerContent(
                         modifier =
                             Modifier
                                 .width(118.dp)
-                                .fillMaxHeight()
-                                .verticalScroll(rememberScrollState())
-                                .onPreviewKeyEvent { event ->
-                                    if (event.type == KeyEventType.KeyDown &&
-                                        event.key == Key.DirectionRight
-                                    ) {
-                                        focusState = MenuFocusState.Menu
-                                        runCatching { rightFirstFocusRequester.requestFocus() }
-                                        return@onPreviewKeyEvent true
-                                    }
-                                    false
-                                },
+                                .fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        NavCategory.entries.forEach { category ->
+                        NavCategory.entries.forEachIndexed { index, category ->
                             val selected = selectedCategory == category
+                            var navFocused by remember(category) { mutableStateOf(false) }
+                            val shape = RoundedCornerShape(22.dp)
+
                             Box(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
-                                        .height(44.dp)
-                                        .clip(RoundedCornerShape(22.dp))
+                                        .height(46.dp)
+                                        .clip(shape)
                                         .background(
-                                            if (selected) NavSelectedColor else Color.Transparent,
-                                        )
-                                        .then(
-                                            if (selected) {
-                                                Modifier.focusRequester(navFocusRequester)
-                                            } else {
-                                                Modifier
+                                            when {
+                                                navFocused -> NavFocusBg
+                                                selected -> NavSelectedColor
+                                                else -> Color.Transparent
                                             },
                                         )
+                                        .border(
+                                            width = if (navFocused) 2.dp else 0.dp,
+                                            color = if (navFocused) FocusGlow else Color.Transparent,
+                                            shape = shape,
+                                        )
+                                        .shadow(
+                                            elevation = if (navFocused) 10.dp else 0.dp,
+                                            shape = shape,
+                                            ambientColor = FocusGlow,
+                                            spotColor = FocusGlow,
+                                        )
                                         .onFocusChanged {
-                                            if (it.hasFocus) {
+                                            navFocused = it.isFocused
+                                            if (it.isFocused) {
                                                 selectedCategory = category
                                                 focusState = MenuFocusState.MenuNav
                                             }
                                         }
                                         .onPreviewKeyEvent { event ->
-                                            if (event.type == KeyEventType.KeyDown &&
-                                                (event.key == Key.Enter ||
-                                                    event.key == Key.DirectionCenter)
-                                            ) {
-                                                selectedCategory = category
-                                                focusState = MenuFocusState.Menu
-                                                runCatching {
-                                                    rightFirstFocusRequester.requestFocus()
+                                            if (event.type == KeyEventType.KeyDown) {
+                                                when (event.key) {
+                                                    Key.DirectionRight,
+                                                    Key.DirectionCenter,
+                                                    Key.Enter,
+                                                    -> {
+                                                        selectedCategory = category
+                                                        focusState = MenuFocusState.Menu
+                                                        scope.launch {
+                                                            delay(50)
+                                                            runCatching {
+                                                                rightFirstFocusRequester.requestFocus()
+                                                            }
+                                                        }
+                                                        true
+                                                    }
+                                                    else -> false
                                                 }
-                                                true
                                             } else {
                                                 false
                                             }
                                         }
+                                        .then(
+                                            if (index == 0) {
+                                                Modifier.focusRequester(navFocusRequester)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
                                         .focusable()
                                         .touchClickable(
                                             onClick = {
                                                 selectedCategory = category
                                                 focusState = MenuFocusState.Menu
-                                                runCatching {
-                                                    rightFirstFocusRequester.requestFocus()
+                                                scope.launch {
+                                                    delay(50)
+                                                    runCatching {
+                                                        rightFirstFocusRequester.requestFocus()
+                                                    }
                                                 }
                                             },
                                         ),
@@ -851,34 +868,39 @@ private fun MenuControllerContent(
                                 Text(
                                     text = category.title,
                                     color =
-                                        if (selected) NavSelectedTextColor else NavTextColor,
+                                        when {
+                                            navFocused -> Color.White
+                                            selected -> NavSelectedTextColor
+                                            else -> NavTextColor
+                                        },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight =
-                                        if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        if (selected || navFocused) {
+                                            FontWeight.Bold
+                                        } else {
+                                            FontWeight.Normal
+                                        },
                                     maxLines = 1,
                                 )
                             }
                         }
                     }
 
-                    Column(
+                    LazyColumn(
                         modifier =
                             Modifier
                                 .weight(1f)
-                                .fillMaxHeight()
-                                .verticalScroll(rememberScrollState()),
+                                .fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        settings.forEachIndexed { index, spec ->
+                        itemsIndexed(settings, key = { _, spec -> spec.key }) { index, spec ->
                             SettingRow(
                                 modifier =
-                                    Modifier.then(
-                                        if (index == 0) {
-                                            Modifier.focusRequester(rightFirstFocusRequester)
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
+                                    if (index == 0) {
+                                        Modifier.focusRequester(rightFirstFocusRequester)
+                                    } else {
+                                        Modifier
+                                    },
                                 spec = spec,
                                 focusedKey = focusedKey,
                                 onFocused = {
@@ -901,27 +923,35 @@ private fun MenuControllerContent(
 @Composable
 private fun SubOptionRow(
     option: SubOption,
-    onFocused: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
 
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(shape)
                 .background(
                     when {
                         focused -> ItemFocusColor
-                        option.selected -> ItemFocusColor.copy(alpha = 0.55f)
+                        option.selected -> ItemFocusColor.copy(alpha = 0.45f)
                         else -> Color.Transparent
                     },
                 )
-                .onFocusChanged {
-                    focused = it.isFocused
-                    if (it.isFocused) onFocused()
-                }
+                .border(
+                    width = if (focused) 2.dp else 0.dp,
+                    color = if (focused) FocusGlow else Color.Transparent,
+                    shape = shape,
+                )
+                .shadow(
+                    elevation = if (focused) 10.dp else 0.dp,
+                    shape = shape,
+                    ambientColor = FocusGlow,
+                    spotColor = FocusGlow,
+                )
+                .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown &&
                         (event.key == Key.Enter || event.key == Key.DirectionCenter)
@@ -940,14 +970,15 @@ private fun SubOptionRow(
             Text(
                 text = if (option.selected) "✓" else "  ",
                 style = MaterialTheme.typography.titleMedium,
-                color = ItemTextColor,
+                color = if (focused) Color.White else ItemTextColor,
                 modifier = Modifier.width(24.dp),
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = option.label,
                 style = MaterialTheme.typography.titleMedium,
-                color = ItemTextColor,
+                color = if (focused) Color.White else ItemTextColor,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -964,18 +995,30 @@ private fun SettingRow(
     modifier: Modifier = Modifier,
 ) {
     val focused = focusedKey == spec.key
+    val shape = RoundedCornerShape(12.dp)
 
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(shape)
                 .background(
                     when {
                         focused -> ItemFocusColor
-                        spec.selected -> ItemFocusColor.copy(alpha = 0.55f)
-                        else -> Color.Transparent
+                        spec.selected -> ItemFocusColor.copy(alpha = 0.45f)
+                        else -> Color(0xFF22303E).copy(alpha = 0.35f)
                     },
+                )
+                .border(
+                    width = if (focused) 2.dp else 0.dp,
+                    color = if (focused) FocusGlow else Color.Transparent,
+                    shape = shape,
+                )
+                .shadow(
+                    elevation = if (focused) 12.dp else 0.dp,
+                    shape = shape,
+                    ambientColor = FocusGlow,
+                    spotColor = FocusGlow,
                 )
                 .onFocusChanged { if (it.isFocused) onFocused(spec.key) }
                 .onPreviewKeyEvent { event ->
@@ -1024,8 +1067,8 @@ private fun SettingRow(
                 Text(
                     text = spec.title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = ItemTextColor,
-                    fontWeight = FontWeight.SemiBold,
+                    color = if (focused) Color.White else ItemTextColor,
+                    fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1034,7 +1077,7 @@ private fun SettingRow(
                     Text(
                         text = spec.subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = ItemSubTextColor,
+                        color = if (focused) Color(0xFFE4F7FF) else ItemSubTextColor,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1046,7 +1089,8 @@ private fun SettingRow(
             Text(
                 text = spec.value,
                 style = MaterialTheme.typography.titleMedium,
-                color = ItemValueColor,
+                color = if (focused) Color.White else ItemValueColor,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 1,
             )
 
@@ -1055,7 +1099,7 @@ private fun SettingRow(
                 Text(
                     text = "›",
                     style = MaterialTheme.typography.titleLarge,
-                    color = ItemValueColor,
+                    color = if (focused) Color.White else ItemValueColor,
                 )
             }
         }
