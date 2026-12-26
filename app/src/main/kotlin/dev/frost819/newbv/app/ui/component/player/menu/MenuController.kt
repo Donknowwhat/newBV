@@ -1,6 +1,13 @@
 package dev.frost819.newbv.app.ui.component.player.menu
 
+import android.content.Context
+import android.media.AudioManager
+import android.media.audiofx.LoudnessEnhancer
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
@@ -25,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -282,6 +290,11 @@ private fun MenuControllerContent(
     var showServerDialog by remember { mutableStateOf(false) }
     var showSubmitDialog by remember { mutableStateOf(false) }
 
+    var audioNormalize by remember { mutableStateOf(AudioEnhancementManager.isNormalizeEnabled(context)) }
+    var audioGainDb by remember { mutableIntStateOf(AudioEnhancementManager.getGainDb(context)) }
+    var sleepMinutes by remember { mutableIntStateOf(AudioEnhancementManager.getSleepMinutes(context)) }
+    var sleepRemainSec by remember { mutableIntStateOf(AudioEnhancementManager.getRemainingSeconds()) }
+
     val scope = rememberCoroutineScope()
     val navFocusRequester = remember { FocusRequester() }
     val subFocusRequester = remember { FocusRequester() }
@@ -297,8 +310,22 @@ private fun MenuControllerContent(
             skipEnabled = SkipAssistantPrefs.isEnabled(context)
             skipPrompt = SkipAssistantPrefs.isPromptMode(context)
             serverDisplay = SkipAssistantPrefs.serverUrl(context)
+            audioNormalize = AudioEnhancementManager.isNormalizeEnabled(context)
+            audioGainDb = AudioEnhancementManager.getGainDb(context)
+            sleepMinutes = AudioEnhancementManager.getSleepMinutes(context)
+            sleepRemainSec = AudioEnhancementManager.getRemainingSeconds()
             delay(120)
             runCatching { rightFirstFocusRequester.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(show) {
+        while (show) {
+            sleepRemainSec = AudioEnhancementManager.getRemainingSeconds()
+            if (sleepRemainSec <= 0 && sleepMinutes > 0 && !AudioEnhancementManager.isTimerActive()) {
+                sleepMinutes = 0
+            }
+            delay(1000L)
         }
     }
 
@@ -596,10 +623,42 @@ private fun MenuControllerContent(
                     )
                     add(
                         SettingSpec(
-                            key = "audio_tip",
-                            title = "音量均衡 / 音量增益 / 睡眠定时",
-                            subtitle = "当前 newBV 播放器状态暂未提供这些底层字段",
-                            value = "暂未启用",
+                            key = "audio_normalize",
+                            title = "音量均衡",
+                            subtitle = if (audioNormalize) "已开启，自动补偿过低音量" else "已关闭，点击切换开启/关闭",
+                            value = if (audioNormalize) "开启" else "关闭",
+                            onClick = {
+                                audioNormalize = !audioNormalize
+                                AudioEnhancementManager.setNormalizeEnabled(context, audioNormalize)
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "audio_gain",
+                            title = "音量增益",
+                            subtitle = "点击循环切换：0 / +2 / +4 / +6 / +8 / +10 / +12 dB",
+                            value = if (audioGainDb <= 0) "0 dB" else "+$audioGainDb dB",
+                            onClick = {
+                                audioGainDb = AudioEnhancementManager.nextGainDb(context)
+                            },
+                        ),
+                    )
+                    add(
+                        SettingSpec(
+                            key = "audio_sleep_timer",
+                            title = "睡眠定时",
+                            subtitle =
+                                if (sleepMinutes > 0 && sleepRemainSec > 0) {
+                                    "倒计时结束后自动暂停播放（剩余 ${AudioEnhancementManager.formatSeconds(sleepRemainSec)}）"
+                                } else {
+                                    "点击循环切换：关闭 / 15 / 30 / 45 / 60 分钟"
+                                },
+                            value = if (sleepMinutes <= 0) "关闭" else "$sleepMinutes 分钟",
+                            onClick = {
+                                sleepMinutes = AudioEnhancementManager.nextSleepMinutes(context)
+                                sleepRemainSec = AudioEnhancementManager.getRemainingSeconds()
+                            },
                         ),
                     )
                 }
@@ -1218,5 +1277,128 @@ private fun SettingRow(
                 )
             }
         }
+    }
+}
+
+private object AudioEnhancementManager {
+    private const val PREF_NAME = "audio_enhancement_prefs"
+    private const val KEY_NORMALIZE = "normalize_enabled"
+    private const val KEY_GAIN_DB = "gain_db"
+    private const val KEY_SLEEP_MINUTES = "sleep_minutes"
+
+    private val gainPresets = listOf(0, 2, 4, 6, 8, 10, 12)
+    private val sleepPresets = listOf(0, 15, 30, 45, 60)
+
+    private var enhancer: LoudnessEnhancer? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var sleepEndElapsedMs: Long = 0L
+    private var sleepRunnable: Runnable? = null
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+
+    fun isNormalizeEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_NORMALIZE, false)
+
+    fun setNormalizeEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_NORMALIZE, enabled).apply()
+        applyEnhancer(context)
+    }
+
+    fun getGainDb(context: Context): Int =
+        prefs(context).getInt(KEY_GAIN_DB, 0).coerceIn(0, 12)
+
+    fun nextGainDb(context: Context): Int {
+        val current = getGainDb(context)
+        val idx = gainPresets.indexOf(current).let { if (it < 0) 0 else it }
+        val next = gainPresets[(idx + 1) % gainPresets.size]
+        prefs(context).edit().putInt(KEY_GAIN_DB, next).apply()
+        applyEnhancer(context)
+        return next
+    }
+
+    private fun applyEnhancer(context: Context) {
+        runCatching {
+            val normalize = isNormalizeEnabled(context)
+            val gainDb = getGainDb(context)
+            val totalDb = (if (normalize) 4 else 0) + gainDb
+            if (totalDb <= 0) {
+                enhancer?.enabled = false
+                return
+            }
+            if (enhancer == null) {
+                enhancer = LoudnessEnhancer(0)
+            }
+            enhancer?.setTargetGain((totalDb * 100).coerceAtMost(1500))
+            enhancer?.enabled = true
+        }
+    }
+
+    fun getSleepMinutes(context: Context): Int =
+        prefs(context).getInt(KEY_SLEEP_MINUTES, 0)
+
+    fun nextSleepMinutes(context: Context): Int {
+        val current = getSleepMinutes(context)
+        val idx = sleepPresets.indexOf(current).let { if (it < 0) 0 else it }
+        val next = sleepPresets[(idx + 1) % sleepPresets.size]
+        prefs(context).edit().putInt(KEY_SLEEP_MINUTES, next).apply()
+        if (next <= 0) {
+            cancelTimer()
+        } else {
+            startTimer(context, next)
+        }
+        return next
+    }
+
+    private fun startTimer(context: Context, minutes: Int) {
+        cancelTimer()
+        val appContext = context.applicationContext
+        sleepEndElapsedMs = SystemClock.elapsedRealtime() + minutes * 60_000L
+        val runnable =
+            object : Runnable {
+                override fun run() {
+                    val remain = sleepEndElapsedMs - SystemClock.elapsedRealtime()
+                    if (remain <= 0L) {
+                        sleepEndElapsedMs = 0L
+                        sleepRunnable = null
+                        prefs(appContext).edit().putInt(KEY_SLEEP_MINUTES, 0).apply()
+                        pausePlayback(appContext)
+                    } else {
+                        handler.postDelayed(this, 1000L)
+                    }
+                }
+            }
+        sleepRunnable = runnable
+        handler.postDelayed(runnable, 1000L)
+    }
+
+    private fun cancelTimer() {
+        sleepRunnable?.let { handler.removeCallbacks(it) }
+        sleepRunnable = null
+        sleepEndElapsedMs = 0L
+    }
+
+    fun isTimerActive(): Boolean = sleepEndElapsedMs > 0L
+
+    fun getRemainingSeconds(): Int {
+        if (sleepEndElapsedMs <= 0L) return 0
+        return ((sleepEndElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L) / 1000L).toInt()
+    }
+
+    fun formatSeconds(totalSec: Int): String {
+        val m = totalSec / 60
+        val s = totalSec % 60
+        return "%02d:%02d".format(m, s)
+    }
+
+    private fun pausePlayback(context: Context) {
+        runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val down = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE)
+            val up = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE)
+            am.dispatchMediaKeyEvent(down)
+            am.dispatchMediaKeyEvent(up)
+        }
+        Toast.makeText(context, "睡眠定时已到，已暂停播放", Toast.LENGTH_SHORT).show()
     }
 }
