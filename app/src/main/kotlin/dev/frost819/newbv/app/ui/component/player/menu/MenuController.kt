@@ -21,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -135,6 +134,14 @@ fun MenuController(
     modifier: Modifier = Modifier,
     show: Boolean,
     uiState: PlayerUiState,
+    isLooping: Boolean = uiState.isLooping,
+    onToggleLoop: () -> Unit = {},
+    showDebugInfo: Boolean = false,
+    onToggleDebugInfo: () -> Unit = {},
+    rotationDegrees: Int = 0,
+    onRotationChange: (Int) -> Unit = {},
+    mirrored: Boolean = false,
+    onMirrorChange: (Boolean) -> Unit = {},
     onResolutionChange: (Int) -> Unit = {},
     onCodecChange: (VideoCodec) -> Unit = {},
     onAspectRatioChange: (VideoAspectRatio) -> Unit,
@@ -166,6 +173,14 @@ fun MenuController(
         ) {
             MenuControllerContent(
                 uiState = uiState,
+                isLooping = isLooping,
+                onToggleLoop = onToggleLoop,
+                showDebugInfo = showDebugInfo,
+                onToggleDebugInfo = onToggleDebugInfo,
+                rotationDegrees = rotationDegrees,
+                onRotationChange = onRotationChange,
+                mirrored = mirrored,
+                onMirrorChange = onMirrorChange,
                 onResolutionChange = onResolutionChange,
                 onCodecChange = onCodecChange,
                 onAspectRatioChange = onAspectRatioChange,
@@ -194,6 +209,14 @@ fun MenuController(
 @Suppress("LongParameterList")
 private fun MenuControllerContent(
     uiState: PlayerUiState,
+    isLooping: Boolean,
+    onToggleLoop: () -> Unit,
+    showDebugInfo: Boolean,
+    onToggleDebugInfo: () -> Unit,
+    rotationDegrees: Int,
+    onRotationChange: (Int) -> Unit,
+    mirrored: Boolean,
+    onMirrorChange: (Boolean) -> Unit,
     onResolutionChange: (Int) -> Unit,
     onCodecChange: (VideoCodec) -> Unit,
     onAspectRatioChange: (VideoAspectRatio) -> Unit,
@@ -217,9 +240,6 @@ private fun MenuControllerContent(
     var selectedCategory by remember { mutableStateOf(NavCategory.Picture) }
     var focusState by remember { mutableStateOf(MenuFocusState.MenuNav) }
     var focusedKey by remember { mutableStateOf<String?>(null) }
-    var rotation by remember { mutableIntStateOf(0) }
-    var mirrored by remember { mutableStateOf(false) }
-    var debugEnabled by remember { mutableStateOf(false) }
 
     val navFocusRequester = remember { FocusRequester() }
 
@@ -280,9 +300,9 @@ private fun MenuControllerContent(
                         SettingSpec(
                             key = "rotation",
                             title = "旋转",
-                            subtitle = "旋转和镜像只用于这次播放（需底层支持）",
-                            value = "${rotation}°",
-                            onClick = { rotation = (rotation + 90) % 360 },
+                            subtitle = "旋转和镜像只用于这次播放",
+                            value = "${rotationDegrees}°",
+                            onClick = { onRotationChange((rotationDegrees + 90) % 360) },
                         ),
                     )
                     add(
@@ -290,7 +310,7 @@ private fun MenuControllerContent(
                             key = "mirror",
                             title = "镜像翻转",
                             value = if (mirrored) "开启" else "关闭",
-                            onClick = { mirrored = !mirrored },
+                            onClick = { onMirrorChange(!mirrored) },
                         ),
                     )
                 }
@@ -605,16 +625,17 @@ private fun MenuControllerContent(
                         SettingSpec(
                             key = "play_mode",
                             title = "播放模式",
-                            value = if (uiState.isLooping) "单集循环" else "顺序播放",
-                            showArrow = false,
+                            value = if (isLooping) "单集循环" else "顺序播放",
+                            showArrow = true,
+                            onClick = onToggleLoop,
                         ),
                     )
                     add(
                         SettingSpec(
                             key = "debug_info",
                             title = "调试信息",
-                            value = if (debugEnabled) "开启" else "关闭",
-                            onClick = { debugEnabled = !debugEnabled },
+                            value = if (showDebugInfo) "开启" else "关闭",
+                            onClick = onToggleDebugInfo,
                         ),
                     )
                 }
