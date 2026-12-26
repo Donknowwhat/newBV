@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -64,6 +66,12 @@ import dev.frost819.newbv.biliapi.entity.video.VideoShot
 import dev.frost819.newbv.core.focus.touchClickable
 import dev.frost819.newbv.core.theme.BVTheme
 import kotlinx.coroutines.delay
+
+/**
+ * 右侧设置菜单打开时，进度条需要预留的右侧宽度。
+ * 如果 VideoPlayerController 里也定义了同名变量，请只保留这里一处，或删掉那边的定义。
+ */
+val LocalMenuReservedEndWidth = compositionLocalOf<Dp> { 0.dp }
 
 @Composable
 fun ControllerVideoInfo(
@@ -244,7 +252,6 @@ fun ControllerVideoInfoBottom(
 ) {
     val seekFocusRequester = remember { FocusRequester() }
     val buttonsFocusRequester = remember { FocusRequester() }
-
     var isSeekFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -284,7 +291,7 @@ fun ControllerVideoInfoBottom(
             )
         }
 
-        // 只改进度条：设置菜单打开时右侧缩进 LocalMenuReservedEndWidth.current
+        // 仅进度条右侧缩进，底部按钮行不动
         Row(
             modifier =
                 Modifier
@@ -379,7 +386,6 @@ fun ControllerVideoInfoBottom(
             )
         }
 
-        // 操作按钮行：保持原样，不随设置面板缩进
         val icons =
             buildList {
                 add(ControllerIcon(R.drawable.play_pause_24px, "播放/暂停", onPlayPause))
