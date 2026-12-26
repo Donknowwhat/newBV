@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -177,6 +178,7 @@ fun MenuController(
             exit = shrinkHorizontally(),
         ) {
             MenuControllerContent(
+                show = show,
                 uiState = uiState,
                 isLooping = isLooping,
                 onToggleLoop = onToggleLoop,
@@ -209,6 +211,7 @@ fun MenuController(
 @Composable
 @Suppress("LongParameterList")
 private fun MenuControllerContent(
+    show: Boolean,
     uiState: PlayerUiState,
     isLooping: Boolean,
     onToggleLoop: () -> Unit,
@@ -243,9 +246,20 @@ private fun MenuControllerContent(
     val subFocusRequester = remember { FocusRequester() }
     val rightFirstFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) {
-        delay(100)
-        runCatching { navFocusRequester.requestFocus() }
+    LaunchedEffect(show, subPage) {
+        if (!show) return@LaunchedEffect
+        for (attempt in 0 until 5) {
+            delay(if (attempt == 0) 80L else 100L)
+            val success =
+                runCatching {
+                    when {
+                        subPage != null -> subFocusRequester.requestFocus()
+                        focusState == MenuFocusState.Menu -> rightFirstFocusRequester.requestFocus()
+                        else -> navFocusRequester.requestFocus()
+                    }
+                }.isSuccess
+            if (success) break
+        }
     }
 
     fun optionsFor(page: SubPage): List<SubOption> =
@@ -690,7 +704,7 @@ private fun MenuControllerContent(
                 .clip(RoundedCornerShape(24.dp))
                 .background(PanelColor)
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyUp &&
+                    if (event.type == KeyEventType.KeyDown &&
                         event.key == Key.Back &&
                         subPage != null
                     ) {
@@ -708,11 +722,6 @@ private fun MenuControllerContent(
             if (currentPage != null) {
                 val options = optionsFor(currentPage)
                 val selectedIndex = options.indexOfFirst { it.selected }.takeIf { it >= 0 } ?: 0
-
-                LaunchedEffect(currentPage) {
-                    delay(60)
-                    runCatching { subFocusRequester.requestFocus() }
-                }
 
                 Column(
                     modifier =
@@ -747,6 +756,7 @@ private fun MenuControllerContent(
                             options.forEachIndexed { index, option ->
                                 SubOptionRow(
                                     option = option,
+                                    onFocused = { focusState = MenuFocusState.Menu },
                                     modifier =
                                         Modifier.then(
                                             if (index == selectedIndex) {
@@ -776,15 +786,9 @@ private fun MenuControllerContent(
                                 .fillMaxHeight()
                                 .verticalScroll(rememberScrollState())
                                 .onPreviewKeyEvent { event ->
-                                    if (event.type == KeyEventType.KeyUp) {
-                                        if (event.key == Key.Enter ||
-                                            event.key == Key.DirectionCenter
-                                        ) {
-                                            return@onPreviewKeyEvent false
-                                        }
-                                        return@onPreviewKeyEvent true
-                                    }
-                                    if (event.key == Key.DirectionRight) {
+                                    if (event.type == KeyEventType.KeyDown &&
+                                        event.key == Key.DirectionRight
+                                    ) {
                                         focusState = MenuFocusState.Menu
                                         runCatching { rightFirstFocusRequester.requestFocus() }
                                         return@onPreviewKeyEvent true
@@ -793,7 +797,7 @@ private fun MenuControllerContent(
                                 },
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        NavCategory.entries.forEachIndexed { index, category ->
+                        NavCategory.entries.forEach { category ->
                             val selected = selectedCategory == category
                             Box(
                                 modifier =
@@ -805,7 +809,7 @@ private fun MenuControllerContent(
                                             if (selected) NavSelectedColor else Color.Transparent,
                                         )
                                         .then(
-                                            if (index == 0) {
+                                            if (selected) {
                                                 Modifier.focusRequester(navFocusRequester)
                                             } else {
                                                 Modifier
@@ -817,6 +821,22 @@ private fun MenuControllerContent(
                                                 focusState = MenuFocusState.MenuNav
                                             }
                                         }
+                                        .onPreviewKeyEvent { event ->
+                                            if (event.type == KeyEventType.KeyDown &&
+                                                (event.key == Key.Enter ||
+                                                    event.key == Key.DirectionCenter)
+                                            ) {
+                                                selectedCategory = category
+                                                focusState = MenuFocusState.Menu
+                                                runCatching {
+                                                    rightFirstFocusRequester.requestFocus()
+                                                }
+                                                true
+                                            } else {
+                                                false
+                                            }
+                                        }
+                                        .focusable()
                                         .touchClickable(
                                             onClick = {
                                                 selectedCategory = category
@@ -861,7 +881,14 @@ private fun MenuControllerContent(
                                     ),
                                 spec = spec,
                                 focusedKey = focusedKey,
-                                onFocused = { focusedKey = it },
+                                onFocused = {
+                                    focusedKey = it
+                                    focusState = MenuFocusState.Menu
+                                },
+                                onFocusToNav = {
+                                    focusState = MenuFocusState.MenuNav
+                                    runCatching { navFocusRequester.requestFocus() }
+                                },
                             )
                         }
                     }
@@ -874,6 +901,7 @@ private fun MenuControllerContent(
 @Composable
 private fun SubOptionRow(
     option: SubOption,
+    onFocused: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -890,7 +918,21 @@ private fun SubOptionRow(
                         else -> Color.Transparent
                     },
                 )
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged {
+                    focused = it.isFocused
+                    if (it.isFocused) onFocused()
+                }
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown &&
+                        (event.key == Key.Enter || event.key == Key.DirectionCenter)
+                    ) {
+                        option.onClick()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .focusable()
                 .touchClickable(onClick = option.onClick)
                 .padding(horizontal = 14.dp, vertical = 13.dp),
     ) {
@@ -918,6 +960,7 @@ private fun SettingRow(
     spec: SettingSpec,
     focusedKey: String?,
     onFocused: (String) -> Unit,
+    onFocusToNav: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val focused = focusedKey == spec.key
@@ -936,30 +979,40 @@ private fun SettingRow(
                 )
                 .onFocusChanged { if (it.isFocused) onFocused(spec.key) }
                 .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (event.key) {
                         Key.DirectionLeft -> {
                             val action = spec.onLeft
                             if (action != null) {
-                                if (event.type == KeyEventType.KeyDown) action()
-                                true
+                                action()
                             } else {
-                                false
+                                onFocusToNav()
                             }
+                            true
                         }
 
                         Key.DirectionRight -> {
                             val action = spec.onRight
                             if (action != null) {
-                                if (event.type == KeyEventType.KeyDown) action()
+                                action()
+                                true
+                            } else if (spec.showArrow) {
+                                spec.onClick()
                                 true
                             } else {
                                 false
                             }
                         }
 
+                        Key.DirectionCenter, Key.Enter -> {
+                            spec.onClick()
+                            true
+                        }
+
                         else -> false
                     }
                 }
+                .focusable()
                 .touchClickable(onClick = spec.onClick)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
