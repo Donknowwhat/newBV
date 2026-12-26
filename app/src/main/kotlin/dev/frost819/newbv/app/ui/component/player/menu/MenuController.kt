@@ -653,10 +653,12 @@ private fun MenuControllerContent(
                                             focusState = MenuFocusState.MenuNav
                                         }
                                     }
-                                    .touchClickable {
-                                        selectedCategory = category
-                                        focusState = MenuFocusState.Menu
-                                    },
+                                    .touchClickable(
+                                        onClick = {
+                                            selectedCategory = category
+                                            focusState = MenuFocusState.Menu
+                                        },
+                                    ),
                             onClick = {
                                 selectedCategory = category
                                 focusState = MenuFocusState.Menu
