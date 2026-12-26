@@ -7,12 +7,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,13 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
@@ -57,11 +59,6 @@ import dev.frost819.newbv.data.datastore.DanmakuType
 import dev.frost819.newbv.data.datastore.VideoCodec
 import kotlinx.coroutines.delay
 
-/**
- * 设置菜单控制器。
- *
- * 左侧文字胶囊导航 + 右侧设置面板。
- */
 @Composable
 @Suppress("LongParameterList")
 fun MenuController(
@@ -147,9 +144,10 @@ private fun MenuControllerContent(
     onSubtitleBackgroundOpacityChange: (Float) -> Unit,
     onSubtitleBottomPadding: (Int) -> Unit,
 ) {
-    var selectedNavItem by remember { mutableStateOf(VideoPlayerMenuNavItem.Picture) }
+    var selectedNavItem by remember { mutableStateOf(VideoPlayerMenuNavItem.entries.first()) }
     var focusState by remember { mutableStateOf(MenuFocusState.MenuNav) }
     val navFocusRequester = remember { FocusRequester() }
+    val baseDensity = LocalDensity.current
 
     LaunchedEffect(Unit) {
         delay(100)
@@ -159,27 +157,33 @@ private fun MenuControllerContent(
     Surface(
         modifier =
             Modifier
-                .fillMaxHeight()
-                .padding(vertical = 12.dp),
-        shape = RoundedCornerShape(20.dp),
+                .padding(end = 18.dp, top = 16.dp, bottom = 16.dp)
+                .heightIn(max = 280.dp)
+                .widthIn(max = 360.dp),
+        shape = RoundedCornerShape(18.dp),
         colors =
             SurfaceDefaults.colors(
-                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
             ),
     ) {
         CompositionLocalProvider(
             LocalMenuFocusStateData provides MenuFocusStateData(focusState = focusState),
+            LocalDensity provides
+                Density(
+                    density = baseDensity.density * 0.76f,
+                    fontScale = baseDensity.fontScale * 0.76f,
+                ),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 LazyColumn(
                     modifier =
                         Modifier
-                            .width(118.dp)
-                            .fillMaxHeight()
+                            .width(108.dp)
+                            .heightIn(max = 250.dp)
                             .onPreviewKeyEvent { event ->
                                 if (event.type == KeyEventType.KeyUp) {
                                     if (listOf(Key.Enter, Key.DirectionCenter).contains(event.key)) {
@@ -192,8 +196,8 @@ private fun MenuControllerContent(
                                 }
                                 false
                             },
-                    verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-                    contentPadding = PaddingValues(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
                 ) {
                     itemsIndexed(
                         items = VideoPlayerMenuNavItem.entries,
@@ -204,7 +208,7 @@ private fun MenuControllerContent(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .height(42.dp)
+                                    .height(34.dp)
                                     .then(
                                         if (index == 0) {
                                             Modifier.focusRequester(navFocusRequester)
@@ -228,7 +232,7 @@ private fun MenuControllerContent(
                                 selectedNavItem = item
                                 focusState = MenuFocusState.Menu
                             },
-                            shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(21.dp)),
+                            shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(17.dp)),
                             colors =
                                 ClickableSurfaceDefaults.colors(
                                     containerColor =
@@ -251,7 +255,7 @@ private fun MenuControllerContent(
                             ) {
                                 Text(
                                     text = item.displayName,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1,
                                 )
@@ -261,7 +265,10 @@ private fun MenuControllerContent(
                 }
 
                 Box(
-                    modifier = Modifier.fillMaxHeight(),
+                    modifier =
+                        Modifier
+                            .widthIn(max = 250.dp)
+                            .heightIn(max = 250.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     MenuList(
@@ -283,7 +290,6 @@ private fun MenuControllerContent(
                         onDanmakuBlockByUserFilterEnabledChange = onDanmakuBlockByUserFilterEnabledChange,
                         onDanmakuAiCloudLevelChange = onDanmakuAiCloudLevelChange,
                         onFocusStateChange = { state ->
-                            // 子菜单旧的“右键返回导航”逻辑在这里忽略，真正返回由焦点左移触发
                             if (state != MenuFocusState.MenuNav) {
                                 focusState = state
                             }
