@@ -2,6 +2,9 @@ name: Build APK
 run-name: Build APK #${{ github.run_number }} (${{ github.ref_name }})
 on: workflow_dispatch
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -52,8 +55,19 @@ jobs:
           done
           ls -la
 
-      - name: Upload APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: newBV-r${{ github.run_number }}-${{ github.sha }}
           path: app/build/outputs/apk/release/*.apk
+
+      - name: Create Prerelease and Upload APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: newBV v1.0.${{ github.run_number }}
+          prerelease: true
+          generate_release_notes: true
+          files: app/build/outputs/apk/release/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
