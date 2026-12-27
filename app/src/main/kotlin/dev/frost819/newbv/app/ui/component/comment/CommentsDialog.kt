@@ -1434,6 +1434,7 @@ private fun CommentActionMenuOverlay(
 
             items.forEachIndexed { index, item ->
                 var focused by remember(item.key) { mutableStateOf(false) }
+                var handledLong by remember(item.key) { mutableStateOf(false) }
                 val itemShape = RoundedCornerShape(12.dp)
                 val danger = item.key == "report"
                 Box(
@@ -1472,7 +1473,20 @@ private fun CommentActionMenuOverlay(
                                     event.type == KeyEventType.KeyDown &&
                                         (event.key == Key.Enter ||
                                             event.key == Key.DirectionCenter) -> {
-                                        item.onClick()
+                                        if (event.nativeKeyEvent.isLongPress ||
+                                            event.nativeKeyEvent.repeatCount > 0
+                                        ) {
+                                            handledLong = true
+                                        }
+                                        true
+                                    }
+                                    event.type == KeyEventType.KeyUp &&
+                                        (event.key == Key.Enter ||
+                                            event.key == Key.DirectionCenter) -> {
+                                        if (!handledLong) {
+                                            item.onClick()
+                                        }
+                                        handledLong = false
                                         true
                                     }
                                     event.type == KeyEventType.KeyDown && event.key == Key.Back -> {
@@ -1483,7 +1497,6 @@ private fun CommentActionMenuOverlay(
                                 }
                             }
                             .focusable()
-                            .touchClickable(onClick = item.onClick)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     Text(
@@ -1753,6 +1766,7 @@ private fun ComposerOverlay(
                             items(count = emotes.size) { index ->
                                 val emote = emotes[index]
                                 var focused by remember(emote.text) { mutableStateOf(false) }
+                                var handledLong by remember(emote.text) { mutableStateOf(false) }
                                 val shape: Shape = RoundedCornerShape(8.dp)
 
                                 Box(
@@ -1777,20 +1791,35 @@ private fun ComposerOverlay(
                                             )
                                             .onFocusChanged { focused = it.isFocused }
                                             .onPreviewKeyEvent { event ->
-                                                if (event.type == KeyEventType.KeyDown &&
-                                                    (event.key == Key.Enter ||
-                                                        event.key == Key.DirectionCenter)
+                                                if (event.key == Key.Enter ||
+                                                    event.key == Key.DirectionCenter
                                                 ) {
-                                                    onTextChange(text + emote.text)
-                                                    true
+                                                    when (event.type) {
+                                                        KeyEventType.KeyDown -> {
+                                                            if (event.nativeKeyEvent.isLongPress ||
+                                                                event.nativeKeyEvent.repeatCount >
+                                                                    0
+                                                            ) {
+                                                                handledLong = true
+                                                            }
+                                                            true
+                                                        }
+
+                                                        KeyEventType.KeyUp -> {
+                                                            if (!handledLong) {
+                                                                onTextChange(text + emote.text)
+                                                            }
+                                                            handledLong = false
+                                                            true
+                                                        }
+
+                                                        else -> false
+                                                    }
                                                 } else {
                                                     false
                                                 }
                                             }
-                                            .focusable()
-                                            .touchClickable(
-                                                onClick = { onTextChange(text + emote.text) },
-                                            ),
+                                            .focusable(),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (emote.url.isNotBlank()) {
@@ -1845,6 +1874,7 @@ private fun SortChip(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var handledLong by remember { mutableStateOf(false) }
     val shape: Shape = RoundedCornerShape(16.dp)
 
     val containerColor =
@@ -1872,11 +1902,25 @@ private fun SortChip(
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown &&
-                        (event.key == Key.Enter || event.key == Key.DirectionCenter)
-                    ) {
-                        onClick()
-                        true
+                    if (event.key == Key.Enter || event.key == Key.DirectionCenter) {
+                        when (event.type) {
+                            KeyEventType.KeyDown -> {
+                                if (event.nativeKeyEvent.isLongPress ||
+                                    event.nativeKeyEvent.repeatCount > 0
+                                ) {
+                                    handledLong = true
+                                }
+                                true
+                            }
+
+                            KeyEventType.KeyUp -> {
+                                if (!handledLong) onClick()
+                                handledLong = false
+                                true
+                            }
+
+                            else -> false
+                        }
                     } else {
                         false
                     }
@@ -1897,6 +1941,7 @@ private fun SortChip(
 @Composable
 private fun BackCircleButton(onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    var handledLong by remember { mutableStateOf(false) }
     val shape: Shape = CircleShape
 
     Box(
@@ -1912,17 +1957,30 @@ private fun BackCircleButton(onClick: () -> Unit) {
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown &&
-                        (event.key == Key.Enter || event.key == Key.DirectionCenter)
-                    ) {
-                        onClick()
-                        true
+                    if (event.key == Key.Enter || event.key == Key.DirectionCenter) {
+                        when (event.type) {
+                            KeyEventType.KeyDown -> {
+                                if (event.nativeKeyEvent.isLongPress ||
+                                    event.nativeKeyEvent.repeatCount > 0
+                                ) {
+                                    handledLong = true
+                                }
+                                true
+                            }
+
+                            KeyEventType.KeyUp -> {
+                                if (!handledLong) onClick()
+                                handledLong = false
+                                true
+                            }
+
+                            else -> false
+                        }
                     } else {
                         false
                     }
                 }
-                .focusable()
-                .touchClickable(onClick = onClick),
+                .focusable(),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -1942,6 +2000,7 @@ private fun IconButtonSurface(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var handledLong by remember { mutableStateOf(false) }
     val shape: Shape = RoundedCornerShape(16.dp)
 
     Box(
@@ -1956,17 +2015,30 @@ private fun IconButtonSurface(
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown &&
-                        (event.key == Key.Enter || event.key == Key.DirectionCenter)
-                    ) {
-                        onClick()
-                        true
+                    if (event.key == Key.Enter || event.key == Key.DirectionCenter) {
+                        when (event.type) {
+                            KeyEventType.KeyDown -> {
+                                if (event.nativeKeyEvent.isLongPress ||
+                                    event.nativeKeyEvent.repeatCount > 0
+                                ) {
+                                    handledLong = true
+                                }
+                                true
+                            }
+
+                            KeyEventType.KeyUp -> {
+                                if (!handledLong) onClick()
+                                handledLong = false
+                                true
+                            }
+
+                            else -> false
+                        }
                     } else {
                         false
                     }
                 }
                 .focusable()
-                .touchClickable(onClick = onClick)
                 .padding(7.dp),
     ) {
         Icon(
@@ -1986,6 +2058,7 @@ private fun SmallActionButton(
     enabled: Boolean = true,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var handledLong by remember { mutableStateOf(false) }
     val shape: Shape = RoundedCornerShape(8.dp)
 
     Box(
@@ -2000,17 +2073,30 @@ private fun SmallActionButton(
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown &&
-                        (event.key == Key.Enter || event.key == Key.DirectionCenter)
-                    ) {
-                        if (enabled) onClick()
-                        true
+                    if (event.key == Key.Enter || event.key == Key.DirectionCenter) {
+                        when (event.type) {
+                            KeyEventType.KeyDown -> {
+                                if (event.nativeKeyEvent.isLongPress ||
+                                    event.nativeKeyEvent.repeatCount > 0
+                                ) {
+                                    handledLong = true
+                                }
+                                true
+                            }
+
+                            KeyEventType.KeyUp -> {
+                                if (!handledLong && enabled) onClick()
+                                handledLong = false
+                                true
+                            }
+
+                            else -> false
+                        }
                     } else {
                         false
                     }
                 }
                 .focusable()
-                .then(if (enabled) Modifier.touchClickable(onClick = onClick) else Modifier)
                 .padding(horizontal = 5.dp, vertical = 3.dp),
     ) {
         Row(
@@ -2042,6 +2128,7 @@ private fun PillButton(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var handledLong by remember { mutableStateOf(false) }
     val shape: Shape = RoundedCornerShape(16.dp)
 
     val bg =
@@ -2070,17 +2157,30 @@ private fun PillButton(
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown &&
-                        (event.key == Key.Enter || event.key == Key.DirectionCenter)
-                    ) {
-                        onClick()
-                        true
+                    if (event.key == Key.Enter || event.key == Key.DirectionCenter) {
+                        when (event.type) {
+                            KeyEventType.KeyDown -> {
+                                if (event.nativeKeyEvent.isLongPress ||
+                                    event.nativeKeyEvent.repeatCount > 0
+                                ) {
+                                    handledLong = true
+                                }
+                                true
+                            }
+
+                            KeyEventType.KeyUp -> {
+                                if (!handledLong) onClick()
+                                handledLong = false
+                                true
+                            }
+
+                            else -> false
+                        }
                     } else {
                         false
                     }
                 }
                 .focusable()
-                .touchClickable(onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 6.dp),
     ) {
         Text(
