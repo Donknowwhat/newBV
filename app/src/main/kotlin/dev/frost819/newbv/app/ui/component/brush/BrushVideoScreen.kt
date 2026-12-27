@@ -21,14 +21,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -59,12 +60,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
-import dev.frost819.newbv.app.skip.SkipAssistantPrefs
-import dev.frost819.newbv.app.skip.SkipServerEditDialog
-import dev.frost819.newbv.app.skip.SubmitSkipSegmentDialog
 import dev.frost819.newbv.core.focus.touchClickable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -86,8 +85,6 @@ data class BrushVideoItem(
     val favCount: String,
     val replyCount: String,
     val durationSec: Int,
-    val ownerFace: String = "",
-    val followed: Boolean = false,
 )
 
 private enum class BrushMenuTab(val title: String) {
@@ -104,89 +101,11 @@ private enum class BrushCommentSubLevel {
     AddComment,
 }
 
-object BrushVideoPrefs {
-    private const val PREF_NAME = "brush_video_prefs"
-    private const val KEY_PORTRAIT_QUALITY = "portrait_quality"
-    private const val KEY_LANDSCAPE_QUALITY = "landscape_quality"
-    private const val KEY_CODEC_MODE = "codec_mode"
-    private const val KEY_FILTER_MOBILE = "filter_mobile_vertical"
-    private const val KEY_AUTO_NEXT = "auto_next"
-    private const val KEY_PRELOAD_MB = "preload_mb"
-    private const val KEY_SHOW_STATS = "show_stats"
-    private const val KEY_LOOP_ONE = "loop_one"
-    private const val KEY_START_MUTED = "start_muted"
-    private const val KEY_PLAYER_SPEED = "player_speed"
-    private const val KEY_SUBTITLE_DEFAULT = "subtitle_default"
-    private const val KEY_SKIP_AD = "skip_ad_in_brush"
-    private const val KEY_HIDE_UI = "hide_ui_idle"
-    private const val KEY_AUTO_RESUME = "auto_resume"
-
-    private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-
-    fun portraitQuality(context: Context): Int = prefs(context).getInt(KEY_PORTRAIT_QUALITY, 64)
-    fun setPortraitQuality(context: Context, v: Int) =
-        prefs(context).edit().putInt(KEY_PORTRAIT_QUALITY, v).apply()
-
-    fun landscapeQuality(context: Context): Int = prefs(context).getInt(KEY_LANDSCAPE_QUALITY, 80)
-    fun setLandscapeQuality(context: Context, v: Int) =
-        prefs(context).edit().putInt(KEY_LANDSCAPE_QUALITY, v).apply()
-
-    fun codecMode(context: Context): String = prefs(context).getString(KEY_CODEC_MODE, "auto") ?: "auto"
-    fun setCodecMode(context: Context, v: String) =
-        prefs(context).edit().putString(KEY_CODEC_MODE, v).apply()
-
-    fun filterMobileVertical(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_FILTER_MOBILE, true)
-    fun setFilterMobileVertical(context: Context, v: Boolean) =
-        prefs(context).edit().putBoolean(KEY_FILTER_MOBILE, v).apply()
-
-    fun autoNext(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTO_NEXT, true)
-    fun setAutoNext(context: Context, v: Boolean) =
-        prefs(context).edit().putBoolean(KEY_AUTO_NEXT, v).apply()
-
-    fun preloadMb(context: Context): Int = prefs(context).getInt(KEY_PRELOAD_MB, 20)
-    fun setPreloadMb(context: Context, v: Int) =
-        prefs(context).edit().putInt(KEY_PRELOAD_MB, v).apply()
-
-    fun showStats(context: Context): Boolean = prefs(context).getBoolean(KEY_SHOW_STATS, false)
-    fun setShowStats(context: Context, v: Boolean) =
-        prefs(context).edit().putBoolean(KEY_SHOW_STATS, v).apply()
-
-    fun loopOne(context: Context): Boolean = prefs(context).getBoolean(KEY_LOOP_ONE, true)
-    fun setLoopOne(context: Context, v: Boolean) =
-        prefs(context).edit().putBoolean(KEY_LOOP_ONE, v).apply()
-
-    fun startMuted(context: Context): Boolean = prefs(context).getBoolean(KEY_START_MUTED, false)
-    fun setStartMuted(context: Context, v: Boolean) =
-        prefs(context).edit().putBoolean(KEY_START_MUTED, v).apply()
-
-    fun playerSpeed(context: Context): Float = prefs(context).getFloat(KEY_PLAYER_SPEED, 1f)
-    fun setPlayerSpeed(context: Context, v: Float) =
-        prefs(context).edit().putFloat(KEY_PLAYER_SPEED, v).apply()
-
-    fun subtitleDefault(context: Context): Boolean = prefs(context).getBoolean(KEY_SUBTITLE_DEFAULT, false)
-    fun setSubtitleDefault(context: Context, v: Boolean) =
-        prefs(context).edit().putBoolean(KEY_SUBTITLE_DEFAULT, v).apply()
-
-    fun skipAdInBrush(context: Context): Boolean = prefs(context).getBoolean(KEY_SKIP_AD, true)
-    fun setSkipAdInBrush(context: Context, v: Boolean) =
-        prefs(context).edit().putBoolean(KEY_SKIP_AD, v).apply()
-
-    fun hideUiIdle(context: Context): Boolean = prefs(context).getBoolean(KEY_HIDE_UI, true)
-    fun setHideUiIdle(context: Context, v: Boolean) =
-        prefs(context).edit().putBoolean(KEY_HIDE_UI, v).apply()
-
-    fun autoResume(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTO_RESUME, true)
-    fun setAutoResume(context: Context, v: Boolean) =
-        prefs(context).edit().putBoolean(KEY_AUTO_RESUME, v).apply()
-}
-
 private object BrushVideoRepo {
     private const val UA =
         "Mozilla/5.0 (Linux; Android 13; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
-    suspend fun fetchRecommendList(context: Context): List<BrushVideoItem> =
+    suspend fun fetchRecommendList(): List<BrushVideoItem> =
         withContext(Dispatchers.IO) {
             var lastError: String? = null
             repeat(3) { attempt ->
@@ -199,13 +118,7 @@ private object BrushVideoRepo {
                     }
                 if (res.isSuccess) {
                     val list = res.getOrDefault(emptyList())
-                    val filtered =
-                        if (BrushVideoPrefs.filterMobileVertical(context)) {
-                            list.filter { it.durationSec >= 15 }
-                        } else {
-                            list
-                        }
-                    if (filtered.isNotEmpty()) return@withContext filtered
+                    if (list.isNotEmpty()) return@withContext list
                 } else {
                     lastError = res.exceptionOrNull()?.message
                     delay(500L * (attempt + 1))
@@ -214,24 +127,11 @@ private object BrushVideoRepo {
             throw IllegalStateException(lastError ?: "加载失败")
         }
 
-    suspend fun fetchPlayUrl(context: Context, bvid: String, cid: Long, isPortrait: Boolean): String? =
+    suspend fun fetchPlayUrl(bvid: String, cid: Long): String? =
         withContext(Dispatchers.IO) {
             runCatching {
-                val qn =
-                    if (isPortrait) {
-                        BrushVideoPrefs.portraitQuality(context)
-                    } else {
-                        BrushVideoPrefs.landscapeQuality(context)
-                    }
-                val codec = BrushVideoPrefs.codecMode(context)
-                val fnval =
-                    when (codec) {
-                        "av1" -> 16
-                        "hevc" -> 4
-                        else -> 1
-                    }
                 val url =
-                    "https://api.bilibili.com/x/player/playurl?bvid=$bvid&cid=$cid&qn=$qn&fnval=$fnval&platform=html5&high_quality=1"
+                    "https://api.bilibili.com/x/player/playurl?bvid=$bvid&cid=$cid&qn=64&fnval=1&platform=html5&high_quality=1"
                 val body = httpGet(url)
                 val data = JSONObject(body).optJSONObject("data") ?: return@runCatching null
                 val durl = data.optJSONArray("durl")
@@ -265,8 +165,6 @@ private object BrushVideoRepo {
                     favCount = formatCount(stat?.optLong("favorite", 0L) ?: 0L),
                     replyCount = formatCount(stat?.optLong("reply", 0L) ?: 0L),
                     durationSec = obj.optInt("duration", 0),
-                    ownerFace = owner?.optString("face", "") ?: "",
-                    followed = false,
                 ),
             )
         }
@@ -324,10 +222,6 @@ fun BrushVideoScreen(
     var selectedMenuTab by remember { mutableStateOf(BrushMenuTab.Interaction) }
     var commentSubLevel by remember { mutableStateOf(BrushCommentSubLevel.None) }
 
-    var showSubmitDialog by remember { mutableStateOf(false) }
-    var showServerDialog by remember { mutableStateOf(false) }
-    var serverDisplay by remember { mutableStateOf(SkipAssistantPrefs.serverUrl(context)) }
-
     var liked by remember { mutableStateOf(false) }
     var coined by remember { mutableStateOf(false) }
     var favorited by remember { mutableStateOf(false) }
@@ -339,16 +233,22 @@ fun BrushVideoScreen(
     val addCommentFocus = remember { FocusRequester() }
 
     val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            repeatMode =
-                if (BrushVideoPrefs.loopOne(context)) {
-                    ExoPlayer.REPEAT_MODE_ONE
-                } else {
-                    ExoPlayer.REPEAT_MODE_ALL
-                }
-            playWhenReady = true
-            volume = if (BrushVideoPrefs.startMuted(context)) 0f else 1f
-        }
+        val loadControl =
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    50_000,
+                    120_000,
+                    2_500,
+                    5_000,
+                )
+                .build()
+        ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
+            .build()
+            .apply {
+                repeatMode = ExoPlayer.REPEAT_MODE_ONE
+                playWhenReady = true
+            }
     }
 
     DisposableEffect(Unit) {
@@ -357,11 +257,6 @@ fun BrushVideoScreen(
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (playbackState == Player.STATE_READY) {
                         durationMs = exoPlayer.duration.coerceAtLeast(0L)
-                    }
-                    if (playbackState == Player.STATE_ENDED && BrushVideoPrefs.autoNext(context)) {
-                        if (videos.isNotEmpty()) {
-                            currentIndex = (currentIndex + 1) % videos.size
-                        }
                     }
                 }
             }
@@ -386,7 +281,7 @@ fun BrushVideoScreen(
 
     LaunchedEffect(Unit) {
         loadError = null
-        runCatching { BrushVideoRepo.fetchRecommendList(context) }
+        runCatching { BrushVideoRepo.fetchRecommendList() }
             .onSuccess { list ->
                 if (list.isNotEmpty()) {
                     videos.clear()
@@ -408,18 +303,12 @@ fun BrushVideoScreen(
         liked = false
         coined = false
         favorited = false
-        val isPortrait = item.durationSec in 15..90
-        val url = BrushVideoRepo.fetchPlayUrl(context, item.bvid, item.cid, isPortrait)
+        val url = BrushVideoRepo.fetchPlayUrl(item.bvid, item.cid)
         if (!url.isNullOrBlank()) {
             exoPlayer.setMediaItem(MediaItem.fromUri(url))
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
-            exoPlayer.playbackParameters =
-                PlaybackParameters(if (isLongPress2x) 2f else BrushVideoPrefs.playerSpeed(context))
-            val preload = BrushVideoPrefs.preloadMb(context)
-            if (preload > 0) {
-                runCatching { exoPlayer.setBufferForPlaybackMs(preload * 100L) }
-            }
+            exoPlayer.playbackParameters = PlaybackParameters(if (isLongPress2x) 2f else 1f)
         }
     }
 
@@ -460,11 +349,9 @@ fun BrushVideoScreen(
         commentSubLevel = BrushCommentSubLevel.None
     }
 
-    fun seekForward10s() {
-        val target =
-            (currentPositionMs + 10_000L).coerceAtMost(
-                if (durationMs > 0L) durationMs else Long.MAX_VALUE,
-            )
+    fun seekDelta(deltaMs: Long) {
+        val total = if (durationMs > 0L) durationMs else Long.MAX_VALUE
+        val target = (currentPositionMs + deltaMs).coerceIn(0L, total)
         currentPositionMs = target
         runCatching { exoPlayer.seekTo(target) }
     }
@@ -491,8 +378,7 @@ fun BrushVideoScreen(
                     if (isOk &&
                         !showMenuPanel &&
                         !showLeftPanel &&
-                        !showSubmitDialog &&
-                        !showServerDialog &&
+                        !showProgressBar &&
                         commentSubLevel == BrushCommentSubLevel.None
                     ) {
                         if (isDown) {
@@ -518,8 +404,6 @@ fun BrushVideoScreen(
                             return@onPreviewKeyEvent true
                         }
                     }
-
-                    if (showSubmitDialog || showServerDialog) return@onPreviewKeyEvent false
 
                     if (!isDown) return@onPreviewKeyEvent false
 
@@ -552,44 +436,57 @@ fun BrushVideoScreen(
                         return@onPreviewKeyEvent false
                     }
 
-                    when {
-                        event.key == Key.DirectionDown -> {
-                            goNext()
-                            true
-                        }
-                        event.key == Key.DirectionUp -> {
-                            goPrev()
-                            true
-                        }
-                        event.key == Key.DirectionLeft -> {
-                            showLeftPanel = true
-                            showProgressBar = false
-                            true
-                        }
-                        event.key == Key.DirectionRight -> {
-                            showProgressBar = !showProgressBar
-                            seekForward10s()
-                            true
-                        }
-                        isMenuKey -> {
-                            showMenuPanel = true
-                            selectedMenuTab = BrushMenuTab.Interaction
-                            scope.launch {
-                                delay(60)
-                                runCatching { menuTabFocus.requestFocus() }
+                    if (showProgressBar) {
+                        when (event.key) {
+                            Key.DirectionRight, Key.Enter, Key.DirectionCenter -> {
+                                seekDelta(10_000L)
+                                true
                             }
-                            true
-                        }
-                        event.key == Key.Back -> {
-                            // 刷一刷中返回键只关闭浮层或进度条，不直接退出
-                            if (showProgressBar) {
+                            Key.DirectionLeft -> {
+                                seekDelta(-10_000L)
+                                true
+                            }
+                            Key.Back -> {
                                 showProgressBar = false
-                            } else {
-                                showLeftPanel = true
+                                true
                             }
-                            true
+                            else -> false
                         }
-                        else -> false
+                    } else {
+                        when {
+                            event.key == Key.DirectionDown -> {
+                                goNext()
+                                true
+                            }
+                            event.key == Key.DirectionUp -> {
+                                goPrev()
+                                true
+                            }
+                            event.key == Key.DirectionLeft -> {
+                                showLeftPanel = true
+                                true
+                            }
+                            event.key == Key.DirectionRight -> {
+                                showProgressBar = true
+                                showLeftPanel = false
+                                seekDelta(10_000L)
+                                true
+                            }
+                            isMenuKey -> {
+                                showMenuPanel = true
+                                selectedMenuTab = BrushMenuTab.Interaction
+                                scope.launch {
+                                    delay(60)
+                                    runCatching { menuTabFocus.requestFocus() }
+                                }
+                                true
+                            }
+                            event.key == Key.Back -> {
+                                onExit()
+                                true
+                            }
+                            else -> false
+                        }
                     }
                 }
                 .focusable(),
@@ -621,7 +518,7 @@ fun BrushVideoScreen(
                     BrushLeftItem("按确认重试") {
                         scope.launch {
                             loadError = null
-                            runCatching { BrushVideoRepo.fetchRecommendList(context) }
+                            runCatching { BrushVideoRepo.fetchRecommendList() }
                                 .onSuccess { list ->
                                     videos.clear()
                                     videos.addAll(list)
@@ -648,7 +545,80 @@ fun BrushVideoScreen(
             }
         }
 
-        // 底部信息区：仿云视听小电视，UP主头像+关注+标题+数据+进度条+按键提示
+        if (showProgressBar) {
+            val total = if (durationMs > 0L) durationMs else 1L
+            val progress = (currentPositionMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 170.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xDD10161D))
+                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.75f)),
+                    )
+                    Box(
+                        modifier =
+                            Modifier
+                                .width(220.dp)
+                                .height(14.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.28f)),
+                        )
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth(progress)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color(0xFF6FD8FF)),
+                        )
+                        Box(
+                            modifier =
+                                Modifier
+                                    .padding(start = (208 * progress).dp)
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White),
+                        )
+                    }
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.75f)),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "${formatMs(currentPositionMs)}/${formatMs(durationMs)}",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+
         if (item != null && !showMenuPanel) {
             Box(
                 modifier =
@@ -687,7 +657,7 @@ fun BrushVideoScreen(
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text(
-                                text = if (item.followed) "已关注" else "+ 关注",
+                                text = "已关注",
                                 color = Color(0xFF0B1E2D),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
@@ -751,7 +721,6 @@ fun BrushVideoScreen(
 
                     Spacer(Modifier.height(4.dp))
 
-                    // 底部进度条
                     val total = if (durationMs > 0L) durationMs else 1L
                     val progress = (currentPositionMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
                     Box(
@@ -772,26 +741,6 @@ fun BrushVideoScreen(
                         )
                     }
 
-                    if (showProgressBar) {
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "右键/确认 +10s",
-                                color = Color(0xFF6FD8FF),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = "再按左键隐藏进度",
-                                color = Color(0xFFA5B2BF),
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-
                     Spacer(Modifier.height(6.dp))
 
                     Text(
@@ -803,7 +752,6 @@ fun BrushVideoScreen(
             }
         }
 
-        // 左侧栏：按左键显示，返回键关闭；显示下一个即将刷的视频
         AnimatedVisibility(
             visible = showLeftPanel,
             enter = slideInHorizontally(animationSpec = tween(220)) { -it } + fadeIn(),
@@ -832,7 +780,7 @@ fun BrushVideoScreen(
                 BrushLeftItem("上一个视频") { goPrev() }
 
                 Spacer(Modifier.height(6.dp))
-                Text("即将播放（已预缓存）", color = Color(0xFF9FB0C3), fontSize = 12.sp)
+                Text("即将播放", color = Color(0xFF9FB0C3), fontSize = 12.sp)
                 val nextItem = videos.getOrNull((currentIndex + 1) % videos.size.coerceAtLeast(1))
                 if (nextItem != null) {
                     Box(
@@ -854,7 +802,7 @@ fun BrushVideoScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "@${nextItem.upName} · 预缓存 ${BrushVideoPrefs.preloadMb(context)}s",
+                                text = "@${nextItem.upName}",
                                 color = Color(0xFFA5B2BF),
                                 fontSize = 11.sp,
                             )
@@ -871,7 +819,6 @@ fun BrushVideoScreen(
             }
         }
 
-        // 播放设置弹窗：宽度为屏幕 2/5，带滑入淡入动画
         AnimatedVisibility(
             visible = showMenuPanel,
             enter = slideInHorizontally(animationSpec = tween(260)) { it } + fadeIn(tween(220)),
@@ -891,32 +838,10 @@ fun BrushVideoScreen(
                 onToggleFavorite = { favorited = !favorited },
                 onSelectTab = { selectedMenuTab = it },
                 onSelectCommentSubLevel = { commentSubLevel = it },
-                onOpenSubmitSkip = { showSubmitDialog = true },
-                onOpenServerDialog = { showServerDialog = true },
                 onClose = { closeMenuPanel() },
                 menuTabFocus = menuTabFocus,
                 commentListFocus = commentListFocus,
                 addCommentFocus = addCommentFocus,
-            )
-        }
-
-        if (showSubmitDialog) {
-            SubmitSkipSegmentDialog(
-                uiState = item,
-                currentTime = currentPositionMs,
-                totalDuration = durationMs,
-                onDismiss = { showSubmitDialog = false },
-            )
-        }
-
-        if (showServerDialog) {
-            SkipServerEditDialog(
-                current = serverDisplay,
-                onDismiss = { showServerDialog = false },
-                onSave = { value ->
-                    serverDisplay = SkipAssistantPrefs.setServerUrl(context, value)
-                    showServerDialog = false
-                },
             )
         }
     }
@@ -934,10 +859,10 @@ private fun BrushLeftItem(
             Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(if (focused) Color.White else Color(0xFF2B3644))
+                .background(if (focused) Color(0xFF4A4F57) else Color(0xFF2B3644))
                 .border(
-                    width = if (focused) 2.dp else 0.dp,
-                    color = if (focused) Color(0xFF6FD8FF) else Color.Transparent,
+                    width = if (focused) 1.5.dp else 0.dp,
+                    color = if (focused) Color(0xFFB0B8C2) else Color.Transparent,
                     shape = shape,
                 )
                 .onFocusChanged { focused = it.isFocused }
@@ -958,7 +883,7 @@ private fun BrushLeftItem(
     ) {
         Text(
             text = text,
-            color = if (focused) Color(0xFF15222C) else Color.White,
+            color = Color.White,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
         )
@@ -979,8 +904,6 @@ private fun BrushInteractionMenuOverlay(
     onToggleFavorite: () -> Unit,
     onSelectTab: (BrushMenuTab) -> Unit,
     onSelectCommentSubLevel: (BrushCommentSubLevel) -> Unit,
-    onOpenSubmitSkip: () -> Unit,
-    onOpenServerDialog: () -> Unit,
     onClose: () -> Unit,
     menuTabFocus: FocusRequester,
     commentListFocus: FocusRequester,
@@ -1023,7 +946,7 @@ private fun BrushInteractionMenuOverlay(
                     .widthIn(max = 640.dp)
                     .fillMaxHeight(0.84f)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xFF1D2A35))
+                    .background(Color(0xFF23272E))
                     .padding(14.dp),
         ) {
             Column(
@@ -1031,7 +954,7 @@ private fun BrushInteractionMenuOverlay(
                     Modifier
                         .width(96.dp)
                         .fillMaxHeight()
-                        .background(Color(0xFF232F3B), RoundedCornerShape(16.dp))
+                        .background(Color(0xFF2A2F37), RoundedCornerShape(16.dp))
                         .padding(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1051,14 +974,14 @@ private fun BrushInteractionMenuOverlay(
                                 .clip(shape)
                                 .background(
                                     when {
-                                        focused -> Color.White
-                                        selected -> Color(0xFF2C3E50)
+                                        focused -> Color(0xFF5A6068)
+                                        selected -> Color(0xFF3C424A)
                                         else -> Color.Transparent
                                     },
                                 )
                                 .border(
-                                    width = if (focused) 2.dp else 0.dp,
-                                    color = if (focused) Color(0xFF6FD8FF) else Color.Transparent,
+                                    width = if (focused) 1.5.dp else 0.dp,
+                                    color = if (focused) Color.White.copy(alpha = 0.85f) else Color.Transparent,
                                     shape = shape,
                                 )
                                 .onFocusChanged { focused = it.isFocused }
@@ -1105,12 +1028,7 @@ private fun BrushInteractionMenuOverlay(
                     ) {
                         Text(
                             text = tab.title,
-                            color =
-                                when {
-                                    focused -> Color(0xFF15222C)
-                                    selected -> Color.White
-                                    else -> Color(0xFFB8C7D6)
-                                },
+                            color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Normal,
                         )
@@ -1190,8 +1108,6 @@ private fun BrushInteractionMenuOverlay(
                         BrushMenuActionRow("画质", "自动", firstFocus = rightFirstFocus)
                         BrushMenuActionRow("屏幕比例", "默认")
                         BrushMenuActionRow("编码", "AVC/H.264")
-                        BrushMenuActionRow("提交空降片段", "打开", onClick = onOpenSubmitSkip)
-                        BrushMenuActionRow("自定义服务器", "修改", onClick = onOpenServerDialog)
                     }
                     BrushMenuTab.Play -> {
                         BrushMenuActionRow("倍速", "1.0x（长按OK可2x）", firstFocus = rightFirstFocus)
@@ -1220,10 +1136,10 @@ private fun BrushMenuActionRow(
                 .height(44.dp)
                 .then(if (firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier)
                 .clip(shape)
-                .background(if (focused) Color.White else Color.Transparent)
+                .background(if (focused) Color(0xFF5A6068) else Color(0xFF30353C))
                 .border(
-                    width = if (focused) 2.dp else 0.dp,
-                    color = if (focused) Color(0xFF6FD8FF) else Color.Transparent,
+                    width = if (focused) 1.5.dp else 0.dp,
+                    color = if (focused) Color.White.copy(alpha = 0.85f) else Color.Transparent,
                     shape = shape,
                 )
                 .onFocusChanged { focused = it.isFocused }
@@ -1240,7 +1156,7 @@ private fun BrushMenuActionRow(
                     }
                 }
                 .focusable()
-                .touchClickable { onClick?.invoke() }
+                .touchClickable(onClick = { onClick?.invoke() })
                 .padding(horizontal = 14.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -1251,14 +1167,14 @@ private fun BrushMenuActionRow(
         ) {
             Text(
                 text = title,
-                color = if (focused) Color(0xFF15222C) else Color.White,
+                color = Color.White,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
             )
             if (value.isNotBlank()) {
                 Text(
                     text = value,
-                    color = if (focused) Color(0xFF1E3A5F) else Color(0xFFD6E1EB),
+                    color = Color.White.copy(alpha = 0.9f),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
