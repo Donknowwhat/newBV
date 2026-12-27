@@ -1,9 +1,7 @@
 package dev.frost819.newbv.app.ui.component.brush
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -36,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -122,6 +121,84 @@ private enum class PlaySubLevel {
     None,
     Speed,
     Mode,
+}
+
+object BrushVideoPrefs {
+    private const val PREF_NAME = "brush_video_prefs"
+    private const val KEY_PORTRAIT_QUALITY = "portrait_quality"
+    private const val KEY_LANDSCAPE_QUALITY = "landscape_quality"
+    private const val KEY_CODEC_MODE = "codec_mode"
+    private const val KEY_FILTER_MOBILE = "filter_mobile_vertical"
+    private const val KEY_AUTO_NEXT = "auto_next"
+    private const val KEY_PRELOAD_MB = "preload_mb"
+    private const val KEY_SHOW_STATS = "show_stats"
+    private const val KEY_LOOP_ONE = "loop_one"
+    private const val KEY_START_MUTED = "start_muted"
+    private const val KEY_PLAYER_SPEED = "player_speed"
+    private const val KEY_SUBTITLE_DEFAULT = "subtitle_default"
+    private const val KEY_SKIP_AD = "skip_ad_in_brush"
+    private const val KEY_HIDE_UI = "hide_ui_idle"
+    private const val KEY_AUTO_RESUME = "auto_resume"
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+
+    fun portraitQuality(context: Context): Int = prefs(context).getInt(KEY_PORTRAIT_QUALITY, 64)
+    fun setPortraitQuality(context: Context, v: Int) =
+        prefs(context).edit().putInt(KEY_PORTRAIT_QUALITY, v).apply()
+
+    fun landscapeQuality(context: Context): Int = prefs(context).getInt(KEY_LANDSCAPE_QUALITY, 80)
+    fun setLandscapeQuality(context: Context, v: Int) =
+        prefs(context).edit().putInt(KEY_LANDSCAPE_QUALITY, v).apply()
+
+    fun codecMode(context: Context): String = prefs(context).getString(KEY_CODEC_MODE, "auto") ?: "auto"
+    fun setCodecMode(context: Context, v: String) =
+        prefs(context).edit().putString(KEY_CODEC_MODE, v).apply()
+
+    fun filterMobileVertical(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FILTER_MOBILE, true)
+    fun setFilterMobileVertical(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean(KEY_FILTER_MOBILE, v).apply()
+
+    fun autoNext(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTO_NEXT, true)
+    fun setAutoNext(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean(KEY_AUTO_NEXT, v).apply()
+
+    fun preloadMb(context: Context): Int = prefs(context).getInt(KEY_PRELOAD_MB, 20)
+    fun setPreloadMb(context: Context, v: Int) =
+        prefs(context).edit().putInt(KEY_PRELOAD_MB, v).apply()
+
+    fun showStats(context: Context): Boolean = prefs(context).getBoolean(KEY_SHOW_STATS, false)
+    fun setShowStats(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean(KEY_SHOW_STATS, v).apply()
+
+    fun loopOne(context: Context): Boolean = prefs(context).getBoolean(KEY_LOOP_ONE, true)
+    fun setLoopOne(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean(KEY_LOOP_ONE, v).apply()
+
+    fun startMuted(context: Context): Boolean = prefs(context).getBoolean(KEY_START_MUTED, false)
+    fun setStartMuted(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean(KEY_START_MUTED, v).apply()
+
+    fun playerSpeed(context: Context): Float = prefs(context).getFloat(KEY_PLAYER_SPEED, 1f)
+    fun setPlayerSpeed(context: Context, v: Float) =
+        prefs(context).edit().putFloat(KEY_PLAYER_SPEED, v).apply()
+
+    fun subtitleDefault(context: Context): Boolean = prefs(context).getBoolean(KEY_SUBTITLE_DEFAULT, false)
+    fun setSubtitleDefault(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean(KEY_SUBTITLE_DEFAULT, v).apply()
+
+    fun skipAdInBrush(context: Context): Boolean = prefs(context).getBoolean(KEY_SKIP_AD, true)
+    fun setSkipAdInBrush(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean(KEY_SKIP_AD, v).apply()
+
+    fun hideUiIdle(context: Context): Boolean = prefs(context).getBoolean(KEY_HIDE_UI, true)
+    fun setHideUiIdle(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean(KEY_HIDE_UI, v).apply()
+
+    fun autoResume(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTO_RESUME, true)
+    fun setAutoResume(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean(KEY_AUTO_RESUME, v).apply()
 }
 
 private object BrushVideoRepo {
@@ -304,12 +381,10 @@ fun BrushVideoScreen(
     var coined by remember { mutableStateOf(false) }
     var favorited by remember { mutableStateOf(false) }
 
-    // UP 主小窗（2/5 宽）
     var showUploaderSheet by remember { mutableStateOf(false) }
     var uploaderVideos by remember { mutableStateOf<List<BrushVideoItem>>(emptyList()) }
     var uploaderLoading by remember { mutableStateOf(false) }
 
-    // 二维码弹窗
     var showQrDialog by remember { mutableStateOf(false) }
     var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
@@ -787,7 +862,6 @@ fun BrushVideoScreen(
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        // 点击作者小窗
                         Box(
                             modifier =
                                 Modifier
@@ -797,7 +871,7 @@ fun BrushVideoScreen(
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text(
-                                text = "${item.upName}",
+                                text = item.upName,
                                 color = Color.White,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
@@ -907,7 +981,6 @@ fun BrushVideoScreen(
             }
         }
 
-        // 左侧栏
         AnimatedVisibility(
             visible = showLeftPanel,
             enter = slideInHorizontally(animationSpec = tween(220)) { -it } + fadeIn(),
@@ -975,7 +1048,6 @@ fun BrushVideoScreen(
             }
         }
 
-        // 播放设置面板（带二级菜单）
         AnimatedVisibility(
             visible = showMenuPanel,
             enter = slideInHorizontally(animationSpec = tween(260)) { it } + fadeIn(tween(220)),
@@ -1036,7 +1108,6 @@ fun BrushVideoScreen(
             )
         }
 
-        // UP 主 2/5 小窗
         AnimatedVisibility(
             visible = showUploaderSheet,
             enter = slideInHorizontally(animationSpec = tween(240)) { it } + fadeIn(),
@@ -1114,7 +1185,6 @@ fun BrushVideoScreen(
                                                 if (ev.type == KeyEventType.KeyDown &&
                                                     (ev.key == Key.Enter || ev.key == Key.DirectionCenter)
                                                 ) {
-                                                    // 在当前小窗直接切到该 UP 主的视频
                                                     videos.add(uv)
                                                     currentIndex = videos.size - 1
                                                     showUploaderSheet = false
@@ -1157,7 +1227,6 @@ fun BrushVideoScreen(
             }
         }
 
-        // 二维码弹窗
         if (showQrDialog) {
             Dialog(
                 onDismissRequest = { showQrDialog = false },
