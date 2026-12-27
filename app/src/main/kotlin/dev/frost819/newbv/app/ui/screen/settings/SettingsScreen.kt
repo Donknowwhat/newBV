@@ -36,6 +36,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.frost819.newbv.app.skip.SkipAssistantSettingContent
 import dev.frost819.newbv.app.ui.component.FocusSaver
+import dev.frost819.newbv.app.ui.component.brush.BrushVideoSettingContent
 import dev.frost819.newbv.app.ui.component.focusSaverItem
 import dev.frost819.newbv.app.ui.component.rememberFocusSaver
 import dev.frost819.newbv.app.ui.screen.settings.content.AboutSetting
@@ -180,6 +181,7 @@ private fun SettingContent(
             when (currentMenu) {
                 SettingsMenuNavItem.AudioVideo -> AudioVideoSetting()
                 SettingsMenuNavItem.SkipAssistant -> SkipAssistantSettingContent()
+                SettingsMenuNavItem.BrushVideo -> BrushVideoSettingContent()
                 SettingsMenuNavItem.UI -> UISetting()
                 SettingsMenuNavItem.Other ->
                     OtherSetting(
@@ -251,6 +253,7 @@ enum class SettingsMenuNavItem(
 ) {
     AudioVideo("播放设置"),
     SkipAssistant("空降助手"),
+    BrushVideo("刷一刷"),
     UI("界面设置"),
     Other("更多设置"),
     Storage("存储管理"),
