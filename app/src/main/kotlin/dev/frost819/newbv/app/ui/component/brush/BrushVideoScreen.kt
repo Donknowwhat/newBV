@@ -1195,12 +1195,14 @@ fun BrushVideoScreen(
                                                 }
                                             }
                                             .focusable()
-                                            .touchClickable {
-                                                videos.add(uv)
-                                                currentIndex = videos.size - 1
-                                                showUploaderSheet = false
-                                                runCatching { playerFocus.requestFocus() }
-                                            }
+                                            .touchClickable(
+    onClick = {
+        videos.add(uv)
+        currentIndex = videos.size - 1
+        showUploaderSheet = false
+        runCatching { playerFocus.requestFocus() }
+    },
+)
                                             .padding(10.dp),
                                 ) {
                                     Column {
