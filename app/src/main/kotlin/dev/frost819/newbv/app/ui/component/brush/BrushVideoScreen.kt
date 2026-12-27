@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -73,7 +75,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import dev.frost819.newbv.app.ui.component.comment.CommentDialogMode
+import dev.frost819.newbv.app.ui.component.comment.CommentsDialog
+import dev.frost819.newbv.app.viewmodel.comment.CommentViewModel
 import dev.frost819.newbv.core.focus.touchClickable
+import dev.frost819.newbv.data.datastore.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -83,8 +89,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 data class BrushVideoItem(
+    val aid: Long = 0L,
     val bvid: String,
     val cid: Long,
     val title: String,
@@ -142,6 +150,7 @@ object BrushVideoPrefs {
     private const val KEY_HIDE_UI = "hide_ui_idle"
     private const val KEY_AUTO_RESUME = "auto_resume"
     private const val KEY_CURRENT_INDEX = "current_index"
+    private const val KEY_ASPECT = "aspect_ratio"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -206,6 +215,10 @@ object BrushVideoPrefs {
     fun currentIndex(context: Context): Int = prefs(context).getInt(KEY_CURRENT_INDEX, 0)
     fun setCurrentIndex(context: Context, v: Int) =
         prefs(context).edit().putInt(KEY_CURRENT_INDEX, v).apply()
+
+    fun aspectRatio(context: Context): String = prefs(context).getString(KEY_ASPECT, "default") ?: "default"
+    fun setAspectRatio(context: Context, v: String) =
+        prefs(context).edit().putString(KEY_ASPECT, v).apply()
 }
 
 private object BrushVideoRepo {
@@ -251,6 +264,7 @@ private object BrushVideoRepo {
                     val cid = fetchCid(bvid, aid)
                     result.add(
                         BrushVideoItem(
+                            aid = aid,
                             bvid = bvid,
                             cid = cid,
                             title = obj.optString("title", "未知标题"),
@@ -286,11 +300,23 @@ private object BrushVideoRepo {
         }
     }
 
-    suspend fun fetchPlayUrl(bvid: String, cid: Long): String? =
+    suspend fun fetchPlayUrl(
+        bvid: String,
+        cid: Long,
+        qn: Int,
+        codec: String,
+    ): String? =
         withContext(Dispatchers.IO) {
             runCatching {
+                val fnval =
+                    when (codec) {
+                        "avc" -> 1
+                        "hevc" -> 16
+                        "av1" -> 2048
+                        else -> 1
+                    }
                 val url =
-                    "https://api.bilibili.com/x/player/playurl?bvid=$bvid&cid=$cid&qn=64&fnval=1&platform=html5&high_quality=1"
+                    "https://api.bilibili.com/x/player/playurl?bvid=$bvid&cid=$cid&qn=$qn&fnval=$fnval&platform=html5&high_quality=1"
                 val body = httpGet(url)
                 val data = JSONObject(body).optJSONObject("data") ?: return@runCatching null
                 val durl = data.optJSONArray("durl")
@@ -304,17 +330,98 @@ private object BrushVideoRepo {
             }.getOrNull()
         }
 
+    suspend fun toggleLike(aid: Long, like: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val cookie = buildCookie()
+                if (cookie.isBlank()) error("未登录")
+                val body =
+                    "aid=$aid&like=${if (like) 1 else 2}&csrf=${URLEncoder.encode(Prefs.biliJct, "UTF-8")}"
+                post("https://api.bilibili.com/x/web-interface/archive/like", body, cookie)
+            }
+        }
+
+    suspend fun coin(aid: Long): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val cookie = buildCookie()
+                if (cookie.isBlank()) error("未登录")
+                val body =
+                    "aid=$aid&multiply=1&select_like=0&csrf=${URLEncoder.encode(Prefs.biliJct, "UTF-8")}"
+                post("https://api.bilibili.com/x/web-interface/coin/add", body, cookie)
+            }
+        }
+
+    suspend fun favorite(aid: Long): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val cookie = buildCookie()
+                if (cookie.isBlank()) error("未登录")
+                // 简化：先查询默认收藏夹，再收藏；如果接口结构变化由后续日志修正
+                val favListBody = httpGet("https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=${Prefs.uid}")
+                val favId =
+                    JSONObject(favListBody)
+                        .optJSONObject("data")
+                        ?.optJSONArray("list")
+                        ?.optJSONObject(0)
+                        ?.optLong("id", 0L) ?: 0L
+                if (favId <= 0L) error("没有默认收藏夹")
+                val body =
+                    "rid=$aid&type=2&add_media_ids=$favId&csrf=${URLEncoder.encode(Prefs.biliJct, "UTF-8")}"
+                post("https://api.bilibili.com/x/v3/fav/resource/deal", body, cookie)
+            }
+        }
+
+    private fun buildCookie(): String =
+        buildList {
+            if (Prefs.sessData.isNotBlank()) add("SESSDATA=${Prefs.sessData}")
+            if (Prefs.biliJct.isNotBlank()) add("bili_jct=${Prefs.biliJct}")
+            if (Prefs.buvid3.isNotBlank()) add("buvid3=${Prefs.buvid3}")
+            if (Prefs.uid > 0L) add("DedeUserID=${Prefs.uid}")
+        }.joinToString("; ")
+
+    private fun post(
+        url: String,
+        body: String,
+        cookie: String,
+    ): Unit {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.connectTimeout = 8_000
+            conn.readTimeout = 8_000
+            conn.setRequestProperty("Cookie", cookie)
+            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+            conn.setRequestProperty("User-Agent", UA)
+            conn.setRequestProperty("Referer", "https://www.bilibili.com/")
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val json = runCatching { JSONObject(text) }.getOrNull()
+            val apiCode = json?.optInt("code", -1) ?: -1
+            if (apiCode != 0) {
+                error(json?.optString("message", "请求失败 ($apiCode)") ?: "请求失败")
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private fun parseVideoList(arr: JSONArray): List<BrushVideoItem> {
         val result = mutableListOf<BrushVideoItem>()
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
             val bvid = obj.optString("bvid")
+            val aid = obj.optLong("aid")
             val cid = obj.optLong("cid")
             if (bvid.isBlank() || cid <= 0L) continue
             val stat = obj.optJSONObject("stat")
             val owner = obj.optJSONObject("owner")
             result.add(
                 BrushVideoItem(
+                    aid = aid,
                     bvid = bvid,
                     cid = cid,
                     title = obj.optString("title", "未知标题"),
@@ -348,6 +455,8 @@ private object BrushVideoRepo {
             conn.setRequestProperty("User-Agent", UA)
             conn.setRequestProperty("Referer", "https://www.bilibili.com/")
             conn.setRequestProperty("Accept", "application/json")
+            val cookie = buildCookie()
+            if (cookie.isNotBlank()) conn.setRequestProperty("Cookie", cookie)
             val code = conn.responseCode
             if (code !in 200..299) error("HTTP $code")
             return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -368,6 +477,7 @@ fun BrushVideoScreen(
     val scope = rememberCoroutineScope()
     val configuration = LocalConfiguration.current
     val screenWidthDp = configuration.screenWidthDp
+    val commentViewModel: CommentViewModel = hiltViewModel()
 
     val videos = remember { mutableStateListOf<BrushVideoItem>() }
     var currentIndex by remember { mutableIntStateOf(BrushVideoPrefs.currentIndex(context)) }
@@ -375,12 +485,17 @@ fun BrushVideoScreen(
 
     var showLeftPanel by remember { mutableStateOf(false) }
     var showProgressBar by remember { mutableStateOf(false) }
+    var showComments by remember { mutableStateOf(false) }
     var currentPositionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
 
     var isLongPress2x by remember { mutableStateOf(false) }
     var okHoldJob by remember { mutableStateOf<Job?>(null) }
     var playSpeed by remember { mutableStateOf(BrushVideoPrefs.playerSpeed(context)) }
+
+    var quality by remember { mutableIntStateOf(BrushVideoPrefs.portraitQuality(context)) }
+    var codec by remember { mutableStateOf(BrushVideoPrefs.codecMode(context)) }
+    var aspectRatio by remember { mutableStateOf(BrushVideoPrefs.aspectRatio(context)) }
 
     var showMenuPanel by remember { mutableStateOf(false) }
     var selectedMenuTab by remember { mutableStateOf(BrushMenuTab.Interaction) }
@@ -482,12 +597,12 @@ fun BrushVideoScreen(
         runCatching { playerFocus.requestFocus() }
     }
 
-    LaunchedEffect(currentIndex, videos.size, playSpeed) {
+    LaunchedEffect(currentIndex, videos.size, playSpeed, quality, codec) {
         val item = videos.getOrNull(currentIndex) ?: return@LaunchedEffect
         liked = false
         coined = false
         favorited = false
-        val url = BrushVideoRepo.fetchPlayUrl(item.bvid, item.cid)
+        val url = BrushVideoRepo.fetchPlayUrl(item.bvid, item.cid, quality, codec)
         if (!url.isNullOrBlank()) {
             exoPlayer.setMediaItem(MediaItem.fromUri(url))
             exoPlayer.prepare()
@@ -497,6 +612,15 @@ fun BrushVideoScreen(
             BrushVideoPrefs.setCurrentIndex(context, currentIndex)
         } else {
             loadError = "播放地址获取失败"
+        }
+    }
+
+    LaunchedEffect(showComments) {
+        if (showComments) {
+            val item = videos.getOrNull(currentIndex) ?: return@LaunchedEffect
+            if (item.aid > 0L) {
+                commentViewModel.load(item.aid)
+            }
         }
     }
 
@@ -608,6 +732,8 @@ fun BrushVideoScreen(
                     val keyCode = event.nativeKeyEvent.keyCode
                     val isMenuKey = keyCode == android.view.KeyEvent.KEYCODE_MENU
 
+                    if (showComments) return@onPreviewKeyEvent false
+
                     if (isDown && event.key == Key.Back) {
                         when {
                             showQrDialog -> {
@@ -702,9 +828,7 @@ fun BrushVideoScreen(
                         return@onPreviewKeyEvent false
                     }
 
-                    if (showMenuPanel) {
-                        return@onPreviewKeyEvent false
-                    }
+                    if (showMenuPanel) return@onPreviewKeyEvent false
 
                     if (showLeftPanel) {
                         if (event.key == Key.DirectionRight) {
@@ -766,15 +890,26 @@ fun BrushVideoScreen(
                 }
                 .focusable(),
     ) {
-        AndroidView(
+        Box(
             modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
-                    player = exoPlayer
-                }
-            },
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            AndroidView(
+                modifier =
+                    when (aspectRatio) {
+                        "16:9" -> Modifier.aspectRatio(16f / 9f)
+                        "4:3" -> Modifier.aspectRatio(4f / 3f)
+                        else -> Modifier.fillMaxSize()
+                    },
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        player = exoPlayer
+                    }
+                },
+            )
+        }
 
         val item = videos.getOrNull(currentIndex)
 
@@ -1146,9 +1281,48 @@ fun BrushVideoScreen(
                 coined = coined,
                 favorited = favorited,
                 playSpeed = playSpeed,
-                onToggleLike = { liked = !liked },
-                onToggleCoin = { coined = !coined },
-                onToggleFavorite = { favorited = !favorited },
+                quality = quality,
+                codec = codec,
+                aspectRatio = aspectRatio,
+                onToggleLike = {
+                    val target = !liked
+                    liked = target
+                    if (item != null && item.aid > 0L) {
+                        scope.launch {
+                            BrushVideoRepo.toggleLike(item.aid, target)
+                                .onFailure {
+                                    liked = !target
+                                    Toast.makeText(context, it.message ?: "点赞失败", Toast.LENGTH_SHORT).show()
+                                }
+                        }
+                    }
+                },
+                onToggleCoin = {
+                    val target = !coined
+                    coined = target
+                    if (item != null && item.aid > 0L) {
+                        scope.launch {
+                            BrushVideoRepo.coin(item.aid)
+                                .onFailure {
+                                    coined = !target
+                                    Toast.makeText(context, it.message ?: "投币失败", Toast.LENGTH_SHORT).show()
+                                }
+                        }
+                    }
+                },
+                onToggleFavorite = {
+                    val target = !favorited
+                    favorited = target
+                    if (item != null && item.aid > 0L) {
+                        scope.launch {
+                            BrushVideoRepo.favorite(item.aid)
+                                .onFailure {
+                                    favorited = !target
+                                    Toast.makeText(context, it.message ?: "收藏失败", Toast.LENGTH_SHORT).show()
+                                }
+                        }
+                    }
+                },
                 onSelectTab = { selectedMenuTab = it },
                 onSelectCommentSubLevel = { commentSubLevel = it },
                 onSelectPictureSubLevel = { pictureSubLevel = it },
@@ -1183,6 +1357,19 @@ fun BrushVideoScreen(
                     }
                 },
                 onSpeedChange = { changeSpeed(it) },
+                onQualityChange = {
+                    quality = it
+                    BrushVideoPrefs.setPortraitQuality(context, it)
+                    BrushVideoPrefs.setLandscapeQuality(context, it)
+                },
+                onCodecChange = {
+                    codec = it
+                    BrushVideoPrefs.setCodecMode(context, it)
+                },
+                onAspectChange = {
+                    aspectRatio = it
+                    BrushVideoPrefs.setAspectRatio(context, it)
+                },
                 onToggleLoop = {
                     val next = !BrushVideoPrefs.loopOne(context)
                     BrushVideoPrefs.setLoopOne(context, next)
@@ -1190,11 +1377,41 @@ fun BrushVideoScreen(
                         if (next) ExoPlayer.REPEAT_MODE_ONE else ExoPlayer.REPEAT_MODE_OFF
                 },
                 isLoopOne = BrushVideoPrefs.loopOne(context),
+                onOpenComments = {
+                    if (item != null && item.aid > 0L) {
+                        showComments = true
+                        commentSubLevel = BrushCommentSubLevel.None
+                        showMenuPanel = false
+                    } else {
+                        Toast.makeText(context, "缺少视频 aid，无法打开评论", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onOpenCommentComposer = {
+                    if (item != null && item.aid > 0L) {
+                        showComments = true
+                        commentSubLevel = BrushCommentSubLevel.None
+                        showMenuPanel = false
+                    } else {
+                        Toast.makeText(context, "缺少视频 aid，无法发评论", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 onClose = { closeMenuPanel() },
                 menuTabFocus = menuTabFocus,
                 commentListFocus = commentListFocus,
                 addCommentFocus = addCommentFocus,
                 subListFocus = subListFocus,
+            )
+        }
+
+        if (showComments && item != null && item.aid > 0L) {
+            CommentsDialog(
+                aid = item.aid,
+                mode = CommentDialogMode.Player,
+                viewModel = commentViewModel,
+                onDismiss = {
+                    showComments = false
+                    runCatching { playerFocus.requestFocus() }
+                },
             )
         }
 
@@ -1408,6 +1625,9 @@ private fun BrushInteractionMenuOverlay(
     coined: Boolean,
     favorited: Boolean,
     playSpeed: Float,
+    quality: Int,
+    codec: String,
+    aspectRatio: String,
     onToggleLike: () -> Unit,
     onToggleCoin: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -1421,8 +1641,13 @@ private fun BrushInteractionMenuOverlay(
     onShowQr: () -> Unit,
     onCopyLink: () -> Unit,
     onSpeedChange: (Float) -> Unit,
+    onQualityChange: (Int) -> Unit,
+    onCodecChange: (String) -> Unit,
+    onAspectChange: (String) -> Unit,
     onToggleLoop: () -> Unit,
     isLoopOne: Boolean,
+    onOpenComments: () -> Unit,
+    onOpenCommentComposer: () -> Unit,
     onClose: () -> Unit,
     menuTabFocus: FocusRequester,
     commentListFocus: FocusRequester,
@@ -1592,12 +1817,12 @@ private fun BrushInteractionMenuOverlay(
                                     title = "查看评论",
                                     value = item?.replyCount ?: "0",
                                     firstFocus = rightFirstFocus,
-                                    onClick = { onSelectCommentSubLevel(BrushCommentSubLevel.CommentsList) },
+                                    onClick = onOpenComments,
                                 )
                                 BrushMenuActionRow(
                                     title = "发评论",
                                     value = "进入",
-                                    onClick = { onSelectCommentSubLevel(BrushCommentSubLevel.AddComment) },
+                                    onClick = onOpenCommentComposer,
                                 )
                             }
                             BrushCommentSubLevel.CommentsList -> {
@@ -1608,7 +1833,6 @@ private fun BrushInteractionMenuOverlay(
                                 )
                                 BrushMenuActionRow("1楼：好耶！", "赞 123")
                                 BrushMenuActionRow("2楼：下次一定", "赞 45")
-                                BrushMenuActionRow("表情：[滑稽]", "点击插入")
                             }
                             BrushCommentSubLevel.AddComment -> {
                                 BrushMenuActionRow(
@@ -1617,7 +1841,6 @@ private fun BrushInteractionMenuOverlay(
                                     firstFocus = addCommentFocus,
                                 )
                                 BrushMenuActionRow("输入框占位：说点什么...", "")
-                                BrushMenuActionRow("表情选择", "[表情]")
                             }
                         }
                     }
@@ -1631,40 +1854,84 @@ private fun BrushInteractionMenuOverlay(
                             PictureSubLevel.None -> {
                                 BrushMenuActionRow(
                                     title = "画质",
-                                    value = "自动",
+                                    value = qualityLabel(quality),
                                     firstFocus = rightFirstFocus,
                                     onClick = { onSelectPictureSubLevel(PictureSubLevel.Quality) },
                                 )
                                 BrushMenuActionRow(
                                     title = "屏幕比例",
-                                    value = "默认",
+                                    value = aspectRatio,
                                     onClick = { onSelectPictureSubLevel(PictureSubLevel.Aspect) },
                                 )
                                 BrushMenuActionRow(
                                     title = "编码",
-                                    value = "AVC/H.264",
+                                    value = codec,
                                     onClick = { onSelectPictureSubLevel(PictureSubLevel.Codec) },
                                 )
-                                BrushMenuActionRow("提交空降片段", "打开")
-                                BrushMenuActionRow("自定义服务器", "修改")
                             }
                             PictureSubLevel.Quality -> {
-                                BrushMenuActionRow("自动", "✓", firstFocus = subListFocus)
-                                BrushMenuActionRow("1080P")
-                                BrushMenuActionRow("720P")
-                                BrushMenuActionRow("480P")
+                                BrushMenuActionRow(
+                                    "自动",
+                                    if (quality == 0) "✓" else "",
+                                    firstFocus = subListFocus,
+                                    onClick = { onQualityChange(64) },
+                                )
+                                BrushMenuActionRow(
+                                    "1080P",
+                                    if (quality == 80) "✓" else "",
+                                    onClick = { onQualityChange(80) },
+                                )
+                                BrushMenuActionRow(
+                                    "720P",
+                                    if (quality == 64) "✓" else "",
+                                    onClick = { onQualityChange(64) },
+                                )
+                                BrushMenuActionRow(
+                                    "480P",
+                                    if (quality == 32) "✓" else "",
+                                    onClick = { onQualityChange(32) },
+                                )
                             }
                             PictureSubLevel.Aspect -> {
-                                BrushMenuActionRow("默认", "✓", firstFocus = subListFocus)
-                                BrushMenuActionRow("16:9")
-                                BrushMenuActionRow("4:3")
-                                BrushMenuActionRow("适应屏幕")
+                                BrushMenuActionRow(
+                                    "默认",
+                                    if (aspectRatio == "default") "✓" else "",
+                                    firstFocus = subListFocus,
+                                    onClick = { onAspectChange("default") },
+                                )
+                                BrushMenuActionRow(
+                                    "16:9",
+                                    if (aspectRatio == "16:9") "✓" else "",
+                                    onClick = { onAspectChange("16:9") },
+                                )
+                                BrushMenuActionRow(
+                                    "4:3",
+                                    if (aspectRatio == "4:3") "✓" else "",
+                                    onClick = { onAspectChange("4:3") },
+                                )
                             }
                             PictureSubLevel.Codec -> {
-                                BrushMenuActionRow("自动", "✓", firstFocus = subListFocus)
-                                BrushMenuActionRow("AVC/H.264")
-                                BrushMenuActionRow("H.265/HEVC")
-                                BrushMenuActionRow("AV1")
+                                BrushMenuActionRow(
+                                    "自动",
+                                    if (codec == "auto") "✓" else "",
+                                    firstFocus = subListFocus,
+                                    onClick = { onCodecChange("auto") },
+                                )
+                                BrushMenuActionRow(
+                                    "AVC/H.264",
+                                    if (codec == "avc") "✓" else "",
+                                    onClick = { onCodecChange("avc") },
+                                )
+                                BrushMenuActionRow(
+                                    "H.265/HEVC",
+                                    if (codec == "hevc") "✓" else "",
+                                    onClick = { onCodecChange("hevc") },
+                                )
+                                BrushMenuActionRow(
+                                    "AV1",
+                                    if (codec == "av1") "✓" else "",
+                                    onClick = { onCodecChange("av1") },
+                                )
                             }
                         }
                     }
@@ -1789,6 +2056,14 @@ private fun BrushMenuActionRow(
         }
     }
 }
+
+private fun qualityLabel(q: Int): String =
+    when (q) {
+        80 -> "1080P"
+        64 -> "720P"
+        32 -> "480P"
+        else -> "自动"
+    }
 
 private fun formatMs(ms: Long): String {
     val totalSec = (ms.coerceAtLeast(0L) / 1000L)
