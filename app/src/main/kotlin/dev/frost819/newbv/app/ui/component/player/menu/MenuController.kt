@@ -305,7 +305,7 @@ private fun MenuControllerContent(
             openedAt = SystemClock.uptimeMillis()
             selectedCategory = NavCategory.Picture
             subPage = null
-            focusedKey = "quality"
+            focusedKey = null
             focusState = MenuFocusState.Menu
             skipEnabled = SkipAssistantPrefs.isEnabled(context)
             skipPrompt = SkipAssistantPrefs.isPromptMode(context)
@@ -314,8 +314,12 @@ private fun MenuControllerContent(
             audioGainDb = AudioEnhancementManager.getGainDb(context)
             sleepMinutes = AudioEnhancementManager.getSleepMinutes(context)
             sleepRemainSec = AudioEnhancementManager.getRemainingSeconds()
-            delay(120)
+            delay(140)
+            focusedKey = "quality"
             runCatching { rightFirstFocusRequester.requestFocus() }
+        } else {
+            focusedKey = null
+            subPage = null
         }
     }
 
