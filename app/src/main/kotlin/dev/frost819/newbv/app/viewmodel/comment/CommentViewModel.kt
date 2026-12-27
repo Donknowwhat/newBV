@@ -7,6 +7,7 @@ import dev.frost819.newbv.biliapi.entity.ApiType
 import dev.frost819.newbv.biliapi.entity.comment.Comment
 import dev.frost819.newbv.biliapi.repositories.CommentRepository
 import dev.frost819.newbv.core.log.Loggers
+import dev.frost819.newbv.data.datastore.Prefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,7 +26,6 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.util.IdentityHashMap
 import javax.inject.Inject
 
 private const val COMMENT_LOAD_TIMEOUT_MS = 10_000L
@@ -40,11 +40,11 @@ data class CommentEmote(
  * 评论区数据层级：
  *
  * CommentUiState
- * └── commentLists: Map<CommentSort, CommentListState>     每个排序一份主评论列表
- *     ├── comments: List<Comment>                          主评论（一级评论）
- *     ├── replyPreviews: Map<Long, List<Comment>>      rootRpid -> 收起态楼中楼预览
- *     └── replyLists: Map<Long, ReplyListState>        rootRpid -> 楼中楼（二级评论容器）
- *         └── replies: List<Comment>                       楼中楼内的回复
+ * └── commentLists: Map<CommentSort, CommentListState>
+ *     ├── comments: List<Comment>
+ *     ├── replyPreviews: Map<Long, List<Comment>>
+ *     └── replyLists: Map<Long, ReplyListState>
+ *         └── replies: List<Comment>
  */
 
 /** 评论排序方式。 */
@@ -52,16 +52,11 @@ enum class CommentSort(
     val apiValue: Int,
     val displayName: String,
 ) {
-    /** 按热度排序。 */
     Hot(1, "热门"),
-
-    /** 按发布时间排序。 */
     Latest(0, "最新"),
 }
 
-/**
- * 单个根评论的楼中楼状态。
- */
+/** 单个根评论的楼中楼状态。 */
 data class ReplyListState(
     val rootRpid: Long,
     val replies: List<Comment> = emptyList(),
@@ -76,9 +71,7 @@ data class ReplyListState(
     val loadMoreError: Boolean = false,
 )
 
-/**
- * 单一排序下的主评论分页状态。
- */
+/** 单一排序下的主评论分页状态。 */
 data class CommentListState(
     val comments: List<Comment> = emptyList(),
     val page: Int = 0,
@@ -92,14 +85,12 @@ data class CommentListState(
     val replyLists: Map<Long, ReplyListState> = emptyMap(),
     val replyPreviews: Map<Long, List<Comment>> = emptyMap(),
 ) {
-    /** 获取指定根评论的楼中楼状态。 */
     fun replyList(rootRpid: Long): ReplyListState? = replyLists[rootRpid]
 
-    /** 获取指定根评论的楼中楼预览（收起态展示，可能为空）。 */
     fun replyPreview(rootRpid: Long): List<Comment> = replyPreviews[rootRpid].orEmpty()
 
-    /** 当前排序是否具备加载下一页的条件。 */
-    internal fun canLoadMore(): Boolean = loaded && !initialLoading && !loadingMore && hasMore
+    internal fun canLoadMore(): Boolean =
+        loaded && !initialLoading && !loadingMore && hasMore
 }
 
 /** 评论弹窗 UI 状态。 */
@@ -111,31 +102,22 @@ data class CommentUiState(
     val emotes: List<CommentEmote> = emptyList(),
     val loadingEmotes: Boolean = false,
 ) {
-    /** 当前排序对应的评论分页状态。 */
     val commentList: CommentListState get() = commentLists[sort] ?: CommentListState()
 
-    /** 当前排序的评论列表。 */
     val comments: List<Comment> get() = commentList.comments
 
-    /** 当前排序的评论总数。 */
     val total: Int get() = commentList.total
 
-    /** 当前排序是否还有下一页。 */
     val hasMore: Boolean get() = commentList.hasMore
 
-    /** 当前排序第一页是否加载中。 */
     val loading: Boolean get() = commentList.initialLoading
 
-    /** 当前排序第一页是否加载失败。 */
     val error: Boolean get() = commentList.initialError
 
-    /** 当前排序是否正在加载后续页。 */
     val loadingMore: Boolean get() = commentList.loadingMore
 
-    /** 当前排序后续页是否加载失败。 */
     val loadMoreError: Boolean get() = commentList.loadMoreError
 
-    /** 在全部排序缓存中查找指定评论（含楼中楼与收起态预览）。 */
     fun findComment(rpid: Long): Comment? {
         commentLists.values.forEach { commentList ->
             commentList.comments.firstOrNull { it.rpid == rpid }?.let { return it }
@@ -152,18 +134,14 @@ data class CommentUiState(
 
 /** 评论弹窗一次性 UI 事件。 */
 sealed interface CommentUiEffect {
-    /** 显示 Toast 消息。 */
     data class ShowToast(
         val message: String,
     ) : CommentUiEffect
 }
 
-/** [ReplyListState] 是否具备加载下一页的条件。 */
-internal fun ReplyListState.canLoadMore(): Boolean = loaded && !initialLoading && !loadingMore && hasMore
+internal fun ReplyListState.canLoadMore(): Boolean =
+    loaded && !initialLoading && !loadingMore && hasMore
 
-/**
- * 评论弹窗 ViewModel。
- */
 @HiltViewModel
 class CommentViewModel
     @Inject
@@ -173,13 +151,9 @@ class CommentViewModel
         private val logger = Loggers.get("CommentViewModel")
 
         private val _uiState = MutableStateFlow(CommentUiState())
-
-        /** 当前评论弹窗状态。 */
         val uiState: StateFlow<CommentUiState> = _uiState.asStateFlow()
 
         private val _uiEffect = MutableSharedFlow<CommentUiEffect>(extraBufferCapacity = 1)
-
-        /** 评论弹窗一次性事件（如 toast）。 */
         val uiEffect: SharedFlow<CommentUiEffect> = _uiEffect.asSharedFlow()
 
         private val commentJobs = mutableMapOf<CommentSort, Job>()
@@ -195,14 +169,16 @@ class CommentViewModel
                 _uiState.update { it.copy(loadingEmotes = true) }
                 val list =
                     withContext(Dispatchers.IO) {
-                        runCatching {
-                            val (sessData, biliJct) = extractBiliCookies(commentRepository)
-                            val cookieParts =
-                                buildList {
-                                    if (!sessData.isNullOrBlank()) add("SESSDATA=$sessData")
-                                    if (!biliJct.isNullOrBlank()) add("bili_jct=$biliJct")
-                                }.joinToString("; ")
+                        val sessData = Prefs.sessData
+                        val biliJct = Prefs.biliJct
+                        val cookieParts =
+                            buildList {
+                                if (sessData.isNotBlank()) add("SESSDATA=$sessData")
+                                if (biliJct.isNotBlank()) add("bili_jct=$biliJct")
+                                if (Prefs.buvid3.isNotBlank()) add("buvid3=${Prefs.buvid3}")
+                            }.joinToString("; ")
 
+                        runCatching {
                             val conn =
                                 (URL("https://api.bilibili.com/x/emote/user/panel/web?business=reply")
                                     .openConnection() as HttpURLConnection)
@@ -269,7 +245,6 @@ class CommentViewModel
             startCommentsLoad(sort = _uiState.value.sort, aid = aid)
         }
 
-        /** 刷新当前排序的评论列表，另一个排序的缓存保留。 */
         fun refresh() {
             val state = _uiState.value
             val aid = state.aid
@@ -280,7 +255,6 @@ class CommentViewModel
             startCommentsLoad(sort = sort, aid = aid)
         }
 
-        /** 切换热门/最新排序。 */
         fun changeSort(sort: CommentSort) {
             val state = _uiState.value
             if (state.sort == sort) return
@@ -291,7 +265,6 @@ class CommentViewModel
             }
         }
 
-        /** 加载当前排序的下一页主评论。 */
         fun loadMoreComments() {
             val state = _uiState.value
             val sort = state.sort
@@ -340,7 +313,6 @@ class CommentViewModel
                 }
         }
 
-        /** 展开或收起根评论的楼中楼。 */
         fun toggleReplies(rpid: Long) {
             if (rpid <= 0L) return
             val state = _uiState.value
@@ -357,7 +329,6 @@ class CommentViewModel
             }
         }
 
-        /** 重新加载楼中楼第一页。 */
         fun retryReplies(rpid: Long) {
             if (rpid <= 0L) return
             val state = _uiState.value
@@ -366,7 +337,6 @@ class CommentViewModel
             startRepliesLoad(sort = sort, aid = state.aid, rootRpid = rpid, page = 1)
         }
 
-        /** 加载指定根评论楼中楼的下一页。 */
         fun loadMoreReplies(rpid: Long) {
             if (rpid <= 0L) return
             val state = _uiState.value
@@ -376,7 +346,6 @@ class CommentViewModel
             startRepliesLoad(sort = sort, aid = state.aid, rootRpid = rpid, page = replyList.page + 1)
         }
 
-        /** 点赞或取消点赞评论。 */
         fun toggleLike(rpid: Long) {
             val state = _uiState.value
             if (rpid <= 0L || rpid in state.likingIds) return
@@ -444,14 +413,20 @@ class CommentViewModel
         ): Result<Unit> =
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val (sessData, biliJct) = extractBiliCookies(commentRepository)
-                    if (biliJct.isNullOrBlank()) {
+                    if (!Prefs.isLogin) {
+                        error("账号未登录，请先在设置中登录 B 站账号")
+                    }
+                    val sessData = Prefs.sessData
+                    val biliJct = Prefs.biliJct
+                    if (biliJct.isBlank()) {
                         error("未找到 bili_jct，请确认已登录 B 站账号")
                     }
                     val cookieParts =
                         buildList {
-                            if (!sessData.isNullOrBlank()) add("SESSDATA=$sessData")
+                            if (sessData.isNotBlank()) add("SESSDATA=$sessData")
                             add("bili_jct=$biliJct")
+                            if (Prefs.buvid3.isNotBlank()) add("buvid3=${Prefs.buvid3}")
+                            if (Prefs.uid > 0L) add("DedeUserID=${Prefs.uid}")
                         }.joinToString("; ")
 
                     val form =
@@ -487,9 +462,9 @@ class CommentViewModel
                         val json = runCatching { JSONObject(body) }.getOrNull()
                         val apiCode = json?.optInt("code", -1) ?: -1
                         val apiMessage =
-    json?.optString("message")?.takeIf { it.isNotBlank() }
-        ?: json?.optString("msg")?.takeIf { it.isNotBlank() }
-        ?: body.take(120)
+                            json?.optString("message")?.takeIf { it.isNotBlank() }
+                                ?: json?.optString("msg")?.takeIf { it.isNotBlank() }
+                                ?: body.take(120)
                         if (apiCode != 0) {
                             val friendly =
                                 when (apiCode) {
@@ -507,222 +482,6 @@ class CommentViewModel
                     }
                 }
             }
-
-        private fun extractBiliCookies(root: Any): Pair<String?, String?> {
-            var sessData: String? = null
-            var biliJct: String? = null
-            val visited = IdentityHashMap<Any, Boolean>()
-            val queue = ArrayDeque<Pair<Any?, String?>>()
-            queue.add(root to "commentRepository")
-            var steps = 0
-            while (queue.isNotEmpty() && steps < 200) {
-                steps++
-                val pair = queue.removeFirst()
-                val obj = pair.first
-                val pathStr = pair.second.orEmpty()
-                if (obj == null) continue
-                if (visited.put(obj, true) != null) continue
-
-                val lowerPath = pathStr.lowercase()
-                if (obj is String) {
-                    if (obj.isNotBlank()) {
-                        if (sessData == null && (lowerPath.contains("sessdata") || lowerPath.contains("sess_data"))) {
-                            sessData = obj
-                        }
-                        if (biliJct == null &&
-                            (lowerPath.contains("bili_jct") ||
-                                lowerPath.contains("bilijct") ||
-                                lowerPath.contains("csrf"))
-                        ) {
-                            biliJct = obj
-                        }
-                        parseCookieString(obj, lowerPath)?.let { (s, j) ->
-                            if (sessData == null) sessData = s
-                            if (biliJct == null) biliJct = j
-                        }
-                    }
-                    continue
-                }
-
-                if (obj is StateFlow<*>) {
-                    runCatching { obj.value }.getOrNull()?.let { queue.add(it to "$pathStr.value") }
-                    continue
-                }
-
-                if (obj is Collection<*>) {
-                    obj.forEachIndexed { index, item ->
-                        if (item != null) queue.add(item to "$pathStr[$index]")
-                    }
-                    continue
-                }
-
-                if (obj is Map<*, *>) {
-                    obj.forEach { (k, v) ->
-                        val keyStr = k?.toString().orEmpty()
-                        val lowerKey = keyStr.lowercase()
-                        if (v is String && v.isNotBlank()) {
-                            if (sessData == null && lowerKey.contains("sess")) sessData = v
-                            if (biliJct == null && (lowerKey.contains("jct") || lowerKey.contains("csrf"))) {
-                                biliJct = v
-                            }
-                        }
-                        if (v != null) queue.add(v to "$pathStr.$keyStr")
-                    }
-                    continue
-                }
-
-                val clsName = obj.javaClass.name
-                if (clsName == "okhttp3.Cookie" || (clsName.contains("okhttp") && clsName.endsWith(".Cookie"))) {
-                    val name = runCatching { obj.javaClass.getMethod("name").invoke(obj) as? String }.getOrNull()
-                    val value = runCatching { obj.javaClass.getMethod("value").invoke(obj) as? String }.getOrNull()
-                    if (!value.isNullOrBlank()) {
-                        when (name?.uppercase()) {
-                            "SESSDATA" -> if (sessData == null) sessData = value
-                            "BILI_JCT" -> if (biliJct == null) biliJct = value
-                        }
-                    }
-                    continue
-                }
-
-                if (clsName.contains("OkHttpClient")) {
-                    runCatching {
-                        val cookieJar = obj.javaClass.getMethod("cookieJar").invoke(obj)
-                        val httpUrlCls = Class.forName("okhttp3.HttpUrl")
-                        val url =
-                            httpUrlCls
-                                .getMethod("get", String::class.java)
-                                .invoke(null, "https://api.bilibili.com")
-                        val cookies =
-                            cookieJar?.javaClass
-                                ?.getMethod("loadForRequest", httpUrlCls)
-                                ?.invoke(cookieJar, url) as? Collection<*>
-                        cookies?.forEach { queue.add(it to "$pathStr.cookieJar") }
-                    }
-                    continue
-                }
-
-                if (lowerPath.contains("cookie") ||
-                    clsName.contains("Cookie") ||
-                    clsName.contains("Account") ||
-                    clsName.contains("User") ||
-                    clsName.contains("Login")
-                ) {
-                    runCatching {
-                        for (m in obj.javaClass.methods) {
-                            if (m.parameterTypes.isEmpty() && m.name.startsWith("get") && m.name != "getClass") {
-                                val res = runCatching { m.invoke(obj) }.getOrNull()
-                                if (res is String && res.isNotBlank()) {
-                                    val n = m.name.lowercase()
-                                    if (sessData == null && n.contains("sess")) sessData = res
-                                    if (biliJct == null && (n.contains("jct") || n.contains("csrf"))) {
-                                        biliJct = res
-                                    }
-                                    parseCookieString(res, n)?.let { (s, j) ->
-                                        if (sessData == null) sessData = s
-                                        if (biliJct == null) biliJct = j
-                                    }
-                                } else if (res != null &&
-                                    res !is String &&
-                                    res !is Number &&
-                                    res !is Boolean &&
-                                    !res.javaClass.isPrimitive
-                                ) {
-                                    queue.add(res to "$pathStr.${m.name}()")
-                                }
-                            }
-                        }
-                    }
-                }
-
-                val depth = pathStr.count { it == '.' }
-                if (depth < 5) {
-                    runCatching {
-                        var current: Class<*>? = obj.javaClass
-                        while (current != null && current != Any::class.java) {
-                            for (field in current.declaredFields) {
-                                if (field.isSynthetic || java.lang.reflect.Modifier.isStatic(field.modifiers)) continue
-                                val fName = field.name
-                                val lowerF = fName.lowercase()
-                                field.isAccessible = true
-                                val value = runCatching { field.get(obj) }.getOrNull() ?: continue
-                                if (value is String) {
-                                    if (value.isNotBlank()) {
-                                        if (sessData == null &&
-                                            (lowerF.contains("sessdata") ||
-                                                lowerF.contains("sess_data") ||
-                                                lowerF == "sess")
-                                        ) {
-                                            sessData = value
-                                        }
-                                        if (biliJct == null &&
-                                            (lowerF.contains("bili_jct") ||
-                                                lowerF.contains("bilijct") ||
-                                                lowerF.contains("csrf") ||
-                                                lowerF == "jct")
-                                        ) {
-                                            biliJct = value
-                                        }
-                                        parseCookieString(value, "$pathStr.$fName")?.let { (s, j) ->
-                                            if (sessData == null) sessData = s
-                                            if (biliJct == null) biliJct = j
-                                        }
-                                    }
-                                } else if (!value.javaClass.isPrimitive && value !is Number && value !is Boolean) {
-                                    queue.add(value to "$pathStr.$fName")
-                                }
-                            }
-                            current = current.superclass
-                        }
-                    }
-                }
-            }
-
-            if (sessData == null || biliJct == null) {
-                runCatching {
-                    val cookieHandler = java.net.CookieHandler.getDefault() ?: return@runCatching
-                    val uri = java.net.URI("https://api.bilibili.com")
-                    val map = cookieHandler.get(uri, emptyMap<String, List<String>>())
-                    map.values.flatten().forEach { cookieStr ->
-                        parseCookieString(cookieStr, "cookieHandler")?.let { (s, j) ->
-                            if (sessData == null) sessData = s
-                            if (biliJct == null) biliJct = j
-                        }
-                    }
-                }
-            }
-            return sessData to biliJct
-        }
-
-        private fun parseCookieString(
-            raw: String,
-            hint: String,
-        ): Pair<String?, String?>? {
-            if (!raw.contains("=")) return null
-            var s: String? = null
-            var j: String? = null
-            raw.split(';').forEach { part ->
-                val idx = part.indexOf('=')
-                if (idx > 0) {
-                    val k = part.substring(0, idx).trim()
-                    val v = part.substring(idx + 1).trim()
-                    if (k.equals("SESSDATA", ignoreCase = true) || k.contains("sess", ignoreCase = true)) {
-                        s = v
-                    }
-                    if (k.equals("bili_jct", ignoreCase = true) ||
-                        k.contains("jct", ignoreCase = true) ||
-                        k.contains("csrf", ignoreCase = true)
-                    ) {
-                        j = v
-                    }
-                }
-            }
-            if (s == null && j == null) {
-                val lower = hint.lowercase()
-                if (lower.contains("sess")) s = raw
-                else if (lower.contains("jct") || lower.contains("csrf")) j = raw
-            }
-            return if (s != null || j != null) s to j else null
-        }
 
         private fun startCommentsLoad(
             sort: CommentSort,
