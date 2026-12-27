@@ -57,6 +57,9 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
+import dev.frost819.newbv.app.skip.SkipAssistantPrefs
+import dev.frost819.newbv.app.skip.SkipServerEditDialog
+import dev.frost819.newbv.app.skip.SubmitSkipSegmentDialog
 import dev.frost819.newbv.core.focus.touchClickable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -93,6 +96,12 @@ private enum class BrushMenuTab(val title: String) {
     Danmaku("弹幕"),
     Picture("画面"),
     Play("播放"),
+}
+
+private enum class BrushCommentSubLevel {
+    None,
+    CommentsList,
+    AddComment,
 }
 
 private object BrushVideoRepo {
@@ -202,10 +211,20 @@ fun BrushVideoScreen(
     var selectedMenuTab by remember { mutableStateOf(BrushMenuTab.Interaction) }
     var rightIndex by remember { mutableIntStateOf(0) }
 
+    var commentSubLevel by remember { mutableStateOf(BrushCommentSubLevel.None) }
+
+    var showSubmitDialog by remember { mutableStateOf(false) }
+    var showServerDialog by remember { mutableStateOf(false) }
+    var serverDisplay by remember { mutableStateOf(SkipAssistantPrefs.serverUrl(context)) }
+    var skipEnabled by remember { mutableStateOf(SkipAssistantPrefs.isEnabled(context)) }
+    var skipPrompt by remember { mutableStateOf(SkipAssistantPrefs.isPromptMode(context)) }
+
     val playerFocus = remember { FocusRequester() }
     val rightBarFocus = remember { FocusRequester() }
     val leftPanelFocus = remember { FocusRequester() }
     val menuTabFocus = remember { FocusRequester() }
+    val commentListFocus = remember { FocusRequester() }
+    val addCommentFocus = remember { FocusRequester() }
 
     val exoPlayer = remember {
         ExoPlayer.Builder(context).build().apply {
@@ -272,11 +291,26 @@ fun BrushVideoScreen(
         }
     }
 
+    LaunchedEffect(commentSubLevel) {
+        when (commentSubLevel) {
+            BrushCommentSubLevel.CommentsList -> {
+                delay(50)
+                runCatching { commentListFocus.requestFocus() }
+            }
+            BrushCommentSubLevel.AddComment -> {
+                delay(50)
+                runCatching { addCommentFocus.requestFocus() }
+            }
+            BrushCommentSubLevel.None -> Unit
+        }
+    }
+
     fun goNext() {
         if (videos.isEmpty()) return
         currentIndex = (currentIndex + 1) % videos.size
         showLeftPanel = false
         showProgressBar = false
+        commentSubLevel = BrushCommentSubLevel.None
     }
 
     fun goPrev() {
@@ -284,6 +318,7 @@ fun BrushVideoScreen(
         currentIndex = (currentIndex - 1 + videos.size) % videos.size
         showLeftPanel = false
         showProgressBar = false
+        commentSubLevel = BrushCommentSubLevel.None
     }
 
     fun seekForward10s() {
@@ -299,6 +334,7 @@ fun BrushVideoScreen(
         showLeftPanel = false
         showProgressBar = false
         showMenuPanel = false
+        commentSubLevel = BrushCommentSubLevel.None
         focusArea = BrushFocusArea.Player
         runCatching { playerFocus.requestFocus() }
     }
@@ -316,8 +352,13 @@ fun BrushVideoScreen(
                     val keyCode = event.nativeKeyEvent.keyCode
                     val isMenuKey = keyCode == android.view.KeyEvent.KEYCODE_MENU
 
-                    // 长按 OK 2倍速
-                    if (isOk && !showMenuPanel && !showLeftPanel) {
+                    if (isOk &&
+                        !showMenuPanel &&
+                        !showLeftPanel &&
+                        !showSubmitDialog &&
+                        !showServerDialog &&
+                        commentSubLevel == BrushCommentSubLevel.None
+                    ) {
                         if (isDown) {
                             if (event.nativeKeyEvent.repeatCount == 0) {
                                 okHoldJob?.cancel()
@@ -342,7 +383,26 @@ fun BrushVideoScreen(
                         }
                     }
 
+                    if (showSubmitDialog || showServerDialog) {
+                        return@onPreviewKeyEvent false
+                    }
+
                     if (!isDown) return@onPreviewKeyEvent false
+
+                    if (commentSubLevel != BrushCommentSubLevel.None) {
+                        if (event.key == Key.Back) {
+                            commentSubLevel = BrushCommentSubLevel.None
+                            showMenuPanel = true
+                            selectedMenuTab = BrushMenuTab.Comment
+                            focusArea = BrushFocusArea.MenuPanel
+                            scope.launch {
+                                delay(50)
+                                runCatching { menuTabFocus.requestFocus() }
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        return@onPreviewKeyEvent false
+                    }
 
                     if (showMenuPanel) {
                         return@onPreviewKeyEvent false
@@ -587,7 +647,15 @@ fun BrushVideoScreen(
                                         0 -> Toast.makeText(context, "已点赞", Toast.LENGTH_SHORT).show()
                                         1 -> Toast.makeText(context, "已投币", Toast.LENGTH_SHORT).show()
                                         2 -> Toast.makeText(context, "已收藏", Toast.LENGTH_SHORT).show()
-                                        3 -> Toast.makeText(context, "打开评论", Toast.LENGTH_SHORT).show()
+                                        3 -> {
+                                            showMenuPanel = true
+                                            selectedMenuTab = BrushMenuTab.Comment
+                                            focusArea = BrushFocusArea.MenuPanel
+                                            scope.launch {
+                                                delay(50)
+                                                runCatching { menuTabFocus.requestFocus() }
+                                            }
+                                        }
                                         4 -> goNext()
                                     }
                                     true
@@ -633,7 +701,15 @@ fun BrushVideoScreen(
                                             0 -> Toast.makeText(context, "已点赞", Toast.LENGTH_SHORT).show()
                                             1 -> Toast.makeText(context, "已投币", Toast.LENGTH_SHORT).show()
                                             2 -> Toast.makeText(context, "已收藏", Toast.LENGTH_SHORT).show()
-                                            3 -> Toast.makeText(context, "打开评论", Toast.LENGTH_SHORT).show()
+                                            3 -> {
+                                                showMenuPanel = true
+                                                selectedMenuTab = BrushMenuTab.Comment
+                                                focusArea = BrushFocusArea.MenuPanel
+                                                scope.launch {
+                                                    delay(50)
+                                                    runCatching { menuTabFocus.requestFocus() }
+                                                }
+                                            }
                                             4 -> goNext()
                                         }
                                     },
@@ -664,9 +740,35 @@ fun BrushVideoScreen(
             BrushInteractionMenuOverlay(
                 item = item,
                 selectedTab = selectedMenuTab,
+                commentSubLevel = commentSubLevel,
                 onSelectTab = { selectedMenuTab = it },
+                onSelectCommentSubLevel = { commentSubLevel = it },
+                onOpenSubmitSkip = { showSubmitDialog = true },
+                onOpenServerDialog = { showServerDialog = true },
                 onClose = { closeOverlays() },
                 menuTabFocus = menuTabFocus,
+                commentListFocus = commentListFocus,
+                addCommentFocus = addCommentFocus,
+            )
+        }
+
+        if (showSubmitDialog) {
+            SubmitSkipSegmentDialog(
+                uiState = videos.getOrNull(currentIndex),
+                currentTime = currentPositionMs,
+                totalDuration = durationMs,
+                onDismiss = { showSubmitDialog = false },
+            )
+        }
+
+        if (showServerDialog) {
+            SkipServerEditDialog(
+                current = serverDisplay,
+                onDismiss = { showServerDialog = false },
+                onSave = { value ->
+                    serverDisplay = SkipAssistantPrefs.setServerUrl(context, value)
+                    showServerDialog = false
+                },
             )
         }
     }
@@ -719,16 +821,24 @@ private fun BrushLeftItem(
 private fun BrushInteractionMenuOverlay(
     item: BrushVideoItem?,
     selectedTab: BrushMenuTab,
+    commentSubLevel: BrushCommentSubLevel,
     onSelectTab: (BrushMenuTab) -> Unit,
+    onSelectCommentSubLevel: (BrushCommentSubLevel) -> Unit,
+    onOpenSubmitSkip: () -> Unit,
+    onOpenServerDialog: () -> Unit,
     onClose: () -> Unit,
     menuTabFocus: FocusRequester,
+    commentListFocus: FocusRequester,
+    addCommentFocus: FocusRequester,
 ) {
     val scope = rememberCoroutineScope()
     val rightFirstFocus = remember { FocusRequester() }
 
     LaunchedEffect(selectedTab) {
-        delay(40)
-        runCatching { rightFirstFocus.requestFocus() }
+        if (commentSubLevel == BrushCommentSubLevel.None) {
+            delay(40)
+            runCatching { rightFirstFocus.requestFocus() }
+        }
     }
 
     Box(
@@ -738,7 +848,11 @@ private fun BrushInteractionMenuOverlay(
                 .background(Color.Black.copy(alpha = 0.55f))
                 .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown && event.key == Key.Back) {
-                        onClose()
+                        if (commentSubLevel != BrushCommentSubLevel.None) {
+                            onSelectCommentSubLevel(BrushCommentSubLevel.None)
+                        } else {
+                            onClose()
+                        }
                         true
                     } else {
                         false
@@ -797,10 +911,12 @@ private fun BrushInteractionMenuOverlay(
                                         when (event.key) {
                                             Key.Enter, Key.DirectionCenter -> {
                                                 onSelectTab(tab)
+                                                onSelectCommentSubLevel(BrushCommentSubLevel.None)
                                                 true
                                             }
                                             Key.DirectionRight -> {
                                                 onSelectTab(tab)
+                                                onSelectCommentSubLevel(BrushCommentSubLevel.None)
                                                 scope.launch {
                                                     delay(30)
                                                     runCatching { rightFirstFocus.requestFocus() }
@@ -821,6 +937,7 @@ private fun BrushInteractionMenuOverlay(
                                 .touchClickable(
                                     onClick = {
                                         onSelectTab(tab)
+                                        onSelectCommentSubLevel(BrushCommentSubLevel.None)
                                         scope.launch {
                                             delay(30)
                                             runCatching { rightFirstFocus.requestFocus() }
@@ -866,8 +983,34 @@ private fun BrushInteractionMenuOverlay(
                         BrushMenuActionRow("UP 主主页", "")
                     }
                     BrushMenuTab.Comment -> {
-                        BrushMenuActionRow("评论数", item?.replyCount ?: "0", firstFocus = rightFirstFocus)
-                        BrushMenuActionRow("打开评论区", "查看")
+                        if (commentSubLevel == BrushCommentSubLevel.None) {
+                            BrushMenuActionRow(
+                                title = "查看评论",
+                                value = item?.replyCount ?: "0",
+                                firstFocus = rightFirstFocus,
+                                onClick = { onSelectCommentSubLevel(BrushCommentSubLevel.CommentsList) },
+                            )
+                            BrushMenuActionRow(
+                                title = "发评论",
+                                value = "进入",
+                                onClick = { onSelectCommentSubLevel(BrushCommentSubLevel.AddComment) },
+                            )
+                        } else if (commentSubLevel == BrushCommentSubLevel.CommentsList) {
+                            BrushMenuActionRow(
+                                title = "评论列表（返回取消）",
+                                value = item?.replyCount ?: "0",
+                                firstFocus = commentListFocus,
+                            )
+                            BrushMenuActionRow("1楼：好耶！", "赞 123")
+                            BrushMenuActionRow("2楼：下次一定", "赞 45")
+                        } else {
+                            BrushMenuActionRow(
+                                title = "发送评论（返回取消）",
+                                value = "确定",
+                                firstFocus = addCommentFocus,
+                            )
+                            BrushMenuActionRow("输入框占位：说点什么...", "")
+                        }
                     }
                     BrushMenuTab.Danmaku -> {
                         BrushMenuActionRow("显示弹幕", "开启", firstFocus = rightFirstFocus)
@@ -878,6 +1021,8 @@ private fun BrushInteractionMenuOverlay(
                         BrushMenuActionRow("画质", "自动", firstFocus = rightFirstFocus)
                         BrushMenuActionRow("屏幕比例", "默认")
                         BrushMenuActionRow("编码", "AVC/H.264")
+                        BrushMenuActionRow("提交空降片段", "打开", onClick = onOpenSubmitSkip)
+                        BrushMenuActionRow("自定义服务器", "修改", onClick = onOpenServerDialog)
                     }
                     BrushMenuTab.Play -> {
                         BrushMenuActionRow("倍速", "1.0x（长按OK可2x）", firstFocus = rightFirstFocus)
@@ -895,6 +1040,7 @@ private fun BrushMenuActionRow(
     title: String,
     value: String,
     firstFocus: FocusRequester? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
@@ -912,7 +1058,20 @@ private fun BrushMenuActionRow(
                     shape = shape,
                 )
                 .onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent { event ->
+                    if (onClick != null &&
+                        event.type == KeyEventType.KeyDown &&
+                        event.nativeKeyEvent.repeatCount == 0 &&
+                        (event.key == Key.Enter || event.key == Key.DirectionCenter)
+                    ) {
+                        onClick()
+                        true
+                    } else {
+                        false
+                    }
+                }
                 .focusable()
+                .touchClickable { onClick?.invoke() }
                 .padding(horizontal = 16.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
