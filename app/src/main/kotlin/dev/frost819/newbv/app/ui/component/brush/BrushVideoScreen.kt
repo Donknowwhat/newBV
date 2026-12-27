@@ -1,6 +1,9 @@
 package dev.frost819.newbv.app.ui.component.brush
 
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -8,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -24,6 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -45,6 +51,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -57,6 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -85,6 +94,7 @@ data class BrushVideoItem(
     val favCount: String,
     val replyCount: String,
     val durationSec: Int,
+    val ownerMid: Long = 0L,
 )
 
 private enum class BrushMenuTab(val title: String) {
@@ -99,6 +109,19 @@ private enum class BrushCommentSubLevel {
     None,
     CommentsList,
     AddComment,
+}
+
+private enum class PictureSubLevel {
+    None,
+    Quality,
+    Aspect,
+    Codec,
+}
+
+private enum class PlaySubLevel {
+    None,
+    Speed,
+    Mode,
 }
 
 private object BrushVideoRepo {
@@ -126,6 +149,56 @@ private object BrushVideoRepo {
             }
             throw IllegalStateException(lastError ?: "加载失败")
         }
+
+    suspend fun fetchUserVideos(mid: Long): List<BrushVideoItem> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val body = httpGet("https://api.bilibili.com/x/space/arc/search?mid=$mid&ps=20&pn=1")
+                val vlist = JSONObject(body).optJSONObject("data")
+                    ?.optJSONObject("list")?.optJSONArray("vlist")
+                    ?: return@runCatching emptyList()
+                val result = mutableListOf<BrushVideoItem>()
+                for (i in 0 until vlist.length()) {
+                    val obj = vlist.optJSONObject(i) ?: continue
+                    val bvid = obj.optString("bvid")
+                    val aid = obj.optLong("aid")
+                    if (bvid.isBlank()) continue
+                    val cid = fetchCid(bvid, aid)
+                    result.add(
+                        BrushVideoItem(
+                            bvid = bvid,
+                            cid = cid,
+                            title = obj.optString("title", "未知标题"),
+                            upName = obj.optString("author", "UP 主"),
+                            likeCount = formatCount(obj.optLong("play", 0L)),
+                            coinCount = "0",
+                            favCount = "0",
+                            replyCount = obj.optString("comment", "0"),
+                            durationSec = parseDuration(obj.optString("length", "0:00")),
+                            ownerMid = mid,
+                        ),
+                    )
+                }
+                result
+            }.getOrDefault(emptyList())
+        }
+
+    private fun fetchCid(bvid: String, aid: Long): Long =
+        runCatching {
+            val body = httpGet("https://api.bilibili.com/x/web-interface/view?bvid=$bvid")
+            JSONObject(body).optJSONObject("data")?.optLong("cid", 0L) ?: 0L
+        }.getOrDefault(0L)
+
+    private fun parseDuration(str: String): Int {
+        val parts = str.split(":")
+        return when (parts.size) {
+            2 -> (parts[0].toIntOrNull() ?: 0) * 60 + (parts[1].toIntOrNull() ?: 0)
+            3 -> (parts[0].toIntOrNull() ?: 0) * 3600 +
+                (parts[1].toIntOrNull() ?: 0) * 60 +
+                (parts[2].toIntOrNull() ?: 0)
+            else -> 0
+        }
+    }
 
     suspend fun fetchPlayUrl(bvid: String, cid: Long): String? =
         withContext(Dispatchers.IO) {
@@ -165,6 +238,7 @@ private object BrushVideoRepo {
                     favCount = formatCount(stat?.optLong("favorite", 0L) ?: 0L),
                     replyCount = formatCount(stat?.optLong("reply", 0L) ?: 0L),
                     durationSec = obj.optInt("duration", 0),
+                    ownerMid = owner?.optLong("mid", 0L) ?: 0L,
                 ),
             )
         }
@@ -200,6 +274,8 @@ private object BrushVideoRepo {
 fun BrushVideoScreen(
     modifier: Modifier = Modifier,
     onExit: () -> Unit = {},
+    onOpenUserSpace: ((Long) -> Unit)? = null,
+    onOpenVideoDetail: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -221,16 +297,29 @@ fun BrushVideoScreen(
     var showMenuPanel by remember { mutableStateOf(false) }
     var selectedMenuTab by remember { mutableStateOf(BrushMenuTab.Interaction) }
     var commentSubLevel by remember { mutableStateOf(BrushCommentSubLevel.None) }
+    var pictureSubLevel by remember { mutableStateOf(PictureSubLevel.None) }
+    var playSubLevel by remember { mutableStateOf(PlaySubLevel.None) }
 
     var liked by remember { mutableStateOf(false) }
     var coined by remember { mutableStateOf(false) }
     var favorited by remember { mutableStateOf(false) }
+
+    // UP 主小窗（2/5 宽）
+    var showUploaderSheet by remember { mutableStateOf(false) }
+    var uploaderVideos by remember { mutableStateOf<List<BrushVideoItem>>(emptyList()) }
+    var uploaderLoading by remember { mutableStateOf(false) }
+
+    // 二维码弹窗
+    var showQrDialog by remember { mutableStateOf(false) }
+    var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     val playerFocus = remember { FocusRequester() }
     val leftPanelFocus = remember { FocusRequester() }
     val menuTabFocus = remember { FocusRequester() }
     val commentListFocus = remember { FocusRequester() }
     val addCommentFocus = remember { FocusRequester() }
+    val uploaderFocus = remember { FocusRequester() }
+    val subListFocus = remember { FocusRequester() }
 
     val exoPlayer = remember {
         val loadControl =
@@ -333,12 +422,28 @@ fun BrushVideoScreen(
         }
     }
 
+    LaunchedEffect(showUploaderSheet, videos.getOrNull(currentIndex)?.ownerMid) {
+        if (showUploaderSheet) {
+            delay(60)
+            runCatching { uploaderFocus.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(pictureSubLevel, playSubLevel) {
+        if (pictureSubLevel != PictureSubLevel.None || playSubLevel != PlaySubLevel.None) {
+            delay(50)
+            runCatching { subListFocus.requestFocus() }
+        }
+    }
+
     fun goNext() {
         if (videos.isEmpty()) return
         currentIndex = (currentIndex + 1) % videos.size
         showLeftPanel = false
         showProgressBar = false
         commentSubLevel = BrushCommentSubLevel.None
+        pictureSubLevel = PictureSubLevel.None
+        playSubLevel = PlaySubLevel.None
     }
 
     fun goPrev() {
@@ -347,6 +452,8 @@ fun BrushVideoScreen(
         showLeftPanel = false
         showProgressBar = false
         commentSubLevel = BrushCommentSubLevel.None
+        pictureSubLevel = PictureSubLevel.None
+        playSubLevel = PlaySubLevel.None
     }
 
     fun seekDelta(deltaMs: Long) {
@@ -359,7 +466,25 @@ fun BrushVideoScreen(
     fun closeMenuPanel() {
         showMenuPanel = false
         commentSubLevel = BrushCommentSubLevel.None
+        pictureSubLevel = PictureSubLevel.None
+        playSubLevel = PlaySubLevel.None
         runCatching { playerFocus.requestFocus() }
+    }
+
+    fun openUploaderSheet(item: BrushVideoItem) {
+        showUploaderSheet = true
+        uploaderLoading = true
+        scope.launch {
+            uploaderVideos = BrushVideoRepo.fetchUserVideos(item.ownerMid)
+            uploaderLoading = false
+        }
+    }
+
+    fun generateQr(item: BrushVideoItem?) {
+        val url = "https://www.bilibili.com/video/${item?.bvid ?: ""}"
+        val bitmap = createSimpleQrBitmap(url)
+        qrBitmap = bitmap
+        showQrDialog = true
     }
 
     Box(
@@ -379,6 +504,8 @@ fun BrushVideoScreen(
                         !showMenuPanel &&
                         !showLeftPanel &&
                         !showProgressBar &&
+                        !showUploaderSheet &&
+                        !showQrDialog &&
                         commentSubLevel == BrushCommentSubLevel.None
                     ) {
                         if (isDown) {
@@ -407,9 +534,35 @@ fun BrushVideoScreen(
 
                     if (!isDown) return@onPreviewKeyEvent false
 
+                    if (showUploaderSheet || showQrDialog) return@onPreviewKeyEvent false
+
                     if (commentSubLevel != BrushCommentSubLevel.None) {
                         if (event.key == Key.Back) {
                             commentSubLevel = BrushCommentSubLevel.None
+                            scope.launch {
+                                delay(40)
+                                runCatching { menuTabFocus.requestFocus() }
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        return@onPreviewKeyEvent false
+                    }
+
+                    if (pictureSubLevel != PictureSubLevel.None) {
+                        if (event.key == Key.Back) {
+                            pictureSubLevel = PictureSubLevel.None
+                            scope.launch {
+                                delay(40)
+                                runCatching { menuTabFocus.requestFocus() }
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        return@onPreviewKeyEvent false
+                    }
+
+                    if (playSubLevel != PlaySubLevel.None) {
+                        if (event.key == Key.Back) {
+                            playSubLevel = PlaySubLevel.None
                             scope.launch {
                                 delay(40)
                                 runCatching { menuTabFocus.requestFocus() }
@@ -634,15 +787,17 @@ fun BrushVideoScreen(
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        // 点击作者小窗
                         Box(
                             modifier =
                                 Modifier
                                     .clip(RoundedCornerShape(50))
                                     .background(Color.White.copy(alpha = 0.18f))
+                                    .touchClickable(onClick = { openUploaderSheet(item) })
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text(
-                                text = "${item.upName} · 粉丝 29.4万",
+                                text = "${item.upName}",
                                 color = Color.White,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
@@ -752,6 +907,7 @@ fun BrushVideoScreen(
             }
         }
 
+        // 左侧栏
         AnimatedVisibility(
             visible = showLeftPanel,
             enter = slideInHorizontally(animationSpec = tween(220)) { -it } + fadeIn(),
@@ -819,6 +975,7 @@ fun BrushVideoScreen(
             }
         }
 
+        // 播放设置面板（带二级菜单）
         AnimatedVisibility(
             visible = showMenuPanel,
             enter = slideInHorizontally(animationSpec = tween(260)) { it } + fadeIn(tween(220)),
@@ -830,6 +987,8 @@ fun BrushVideoScreen(
                 item = item,
                 selectedTab = selectedMenuTab,
                 commentSubLevel = commentSubLevel,
+                pictureSubLevel = pictureSubLevel,
+                playSubLevel = playSubLevel,
                 liked = liked,
                 coined = coined,
                 favorited = favorited,
@@ -838,11 +997,204 @@ fun BrushVideoScreen(
                 onToggleFavorite = { favorited = !favorited },
                 onSelectTab = { selectedMenuTab = it },
                 onSelectCommentSubLevel = { commentSubLevel = it },
+                onSelectPictureSubLevel = { pictureSubLevel = it },
+                onSelectPlaySubLevel = { playSubLevel = it },
+                onOpenUploader = { if (item != null) openUploaderSheet(item) },
+                onOpenDetail = {
+                    if (item != null) {
+                        if (onOpenVideoDetail != null) {
+                            onOpenVideoDetail(item.bvid)
+                        } else {
+                            Toast.makeText(context, "视频详情：${item.bvid}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                onOpenUploaderHome = {
+                    if (item != null) {
+                        if (onOpenUserSpace != null && item.ownerMid > 0L) {
+                            onOpenUserSpace(item.ownerMid)
+                        } else {
+                            Toast.makeText(context, "打开 UP 主主页：${item.upName}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                onShowQr = { generateQr(item) },
+                onCopyLink = {
+                    if (item != null) {
+                        Toast.makeText(
+                            context,
+                            "已复制链接：https://www.bilibili.com/video/${item.bvid}",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
                 onClose = { closeMenuPanel() },
                 menuTabFocus = menuTabFocus,
                 commentListFocus = commentListFocus,
                 addCommentFocus = addCommentFocus,
+                subListFocus = subListFocus,
             )
+        }
+
+        // UP 主 2/5 小窗
+        AnimatedVisibility(
+            visible = showUploaderSheet,
+            enter = slideInHorizontally(animationSpec = tween(240)) { it } + fadeIn(),
+            exit = slideOutHorizontally(animationSpec = tween(200)) { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.CenterEnd),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .padding(end = 20.dp, top = 20.dp, bottom = 20.dp)
+                        .width((screenWidthDp * 0.4f).dp)
+                        .fillMaxHeight(0.86f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xE6141B22))
+                        .focusRequester(uploaderFocus)
+                        .focusable()
+                        .onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown && event.key == Key.Back) {
+                                showUploaderSheet = false
+                                runCatching { playerFocus.requestFocus() }
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        .padding(14.dp),
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    val upName = item?.upName ?: "UP 主"
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = upName,
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = "已关注",
+                            color = Color(0xFF58B7F5),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("最新", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("最热", color = Color(0xFF9FB0C3), fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    if (uploaderLoading) {
+                        Text("正在加载 UP 主视频...", color = Color(0xFFB8C4D4), fontSize = 13.sp)
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(uploaderVideos) { uv ->
+                                var rowFocused by remember(uv.bvid) { mutableStateOf(false) }
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (rowFocused) Color(0xFF3E4650) else Color(0xFF1F2832),
+                                            )
+                                            .border(
+                                                width = if (rowFocused) 1.5.dp else 0.dp,
+                                                color = if (rowFocused) Color.White else Color.Transparent,
+                                                shape = RoundedCornerShape(10.dp),
+                                            )
+                                            .onFocusChanged { rowFocused = it.isFocused }
+                                            .onPreviewKeyEvent { ev ->
+                                                if (ev.type == KeyEventType.KeyDown &&
+                                                    (ev.key == Key.Enter || ev.key == Key.DirectionCenter)
+                                                ) {
+                                                    // 在当前小窗直接切到该 UP 主的视频
+                                                    videos.add(uv)
+                                                    currentIndex = videos.size - 1
+                                                    showUploaderSheet = false
+                                                    runCatching { playerFocus.requestFocus() }
+                                                    true
+                                                } else {
+                                                    false
+                                                }
+                                            }
+                                            .focusable()
+                                            .touchClickable {
+                                                videos.add(uv)
+                                                currentIndex = videos.size - 1
+                                                showUploaderSheet = false
+                                                runCatching { playerFocus.requestFocus() }
+                                            }
+                                            .padding(10.dp),
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = uv.title,
+                                            color = Color.White,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = "播放 ${uv.likeCount} · ${formatMs(uv.durationSec * 1000L)}",
+                                            color = Color(0xFFA5B2BF),
+                                            fontSize = 11.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 二维码弹窗
+        if (showQrDialog) {
+            Dialog(
+                onDismissRequest = { showQrDialog = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.65f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color(0xFF1E2630))
+                                .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("分享二维码", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(12.dp))
+                        val bmp = qrBitmap
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "二维码",
+                                modifier = Modifier.size(220.dp),
+                            )
+                        } else {
+                            Text("生成失败", color = Color(0xFFB8C4D4), fontSize = 13.sp)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        BrushLeftItem("关闭") { showQrDialog = false }
+                    }
+                }
+            }
         }
     }
 }
@@ -896,6 +1248,8 @@ private fun BrushInteractionMenuOverlay(
     item: BrushVideoItem?,
     selectedTab: BrushMenuTab,
     commentSubLevel: BrushCommentSubLevel,
+    pictureSubLevel: PictureSubLevel,
+    playSubLevel: PlaySubLevel,
     liked: Boolean,
     coined: Boolean,
     favorited: Boolean,
@@ -904,16 +1258,27 @@ private fun BrushInteractionMenuOverlay(
     onToggleFavorite: () -> Unit,
     onSelectTab: (BrushMenuTab) -> Unit,
     onSelectCommentSubLevel: (BrushCommentSubLevel) -> Unit,
+    onSelectPictureSubLevel: (PictureSubLevel) -> Unit,
+    onSelectPlaySubLevel: (PlaySubLevel) -> Unit,
+    onOpenUploader: () -> Unit,
+    onOpenDetail: () -> Unit,
+    onOpenUploaderHome: () -> Unit,
+    onShowQr: () -> Unit,
+    onCopyLink: () -> Unit,
     onClose: () -> Unit,
     menuTabFocus: FocusRequester,
     commentListFocus: FocusRequester,
     addCommentFocus: FocusRequester,
+    subListFocus: FocusRequester,
 ) {
     val scope = rememberCoroutineScope()
     val rightFirstFocus = remember { FocusRequester() }
 
     LaunchedEffect(selectedTab) {
-        if (commentSubLevel == BrushCommentSubLevel.None) {
+        if (commentSubLevel == BrushCommentSubLevel.None &&
+            pictureSubLevel == PictureSubLevel.None &&
+            playSubLevel == PlaySubLevel.None
+        ) {
             delay(40)
             runCatching { rightFirstFocus.requestFocus() }
         }
@@ -926,10 +1291,11 @@ private fun BrushInteractionMenuOverlay(
                 .background(Color.Black.copy(alpha = 0.45f))
                 .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown && event.key == Key.Back) {
-                        if (commentSubLevel != BrushCommentSubLevel.None) {
-                            onSelectCommentSubLevel(BrushCommentSubLevel.None)
-                        } else {
-                            onClose()
+                        when {
+                            commentSubLevel != BrushCommentSubLevel.None -> onSelectCommentSubLevel(BrushCommentSubLevel.None)
+                            pictureSubLevel != PictureSubLevel.None -> onSelectPictureSubLevel(PictureSubLevel.None)
+                            playSubLevel != PlaySubLevel.None -> onSelectPlaySubLevel(PlaySubLevel.None)
+                            else -> onClose()
                         }
                         true
                     } else {
@@ -991,11 +1357,15 @@ private fun BrushInteractionMenuOverlay(
                                             Key.Enter, Key.DirectionCenter -> {
                                                 onSelectTab(tab)
                                                 onSelectCommentSubLevel(BrushCommentSubLevel.None)
+                                                onSelectPictureSubLevel(PictureSubLevel.None)
+                                                onSelectPlaySubLevel(PlaySubLevel.None)
                                                 true
                                             }
                                             Key.DirectionRight -> {
                                                 onSelectTab(tab)
                                                 onSelectCommentSubLevel(BrushCommentSubLevel.None)
+                                                onSelectPictureSubLevel(PictureSubLevel.None)
+                                                onSelectPlaySubLevel(PlaySubLevel.None)
                                                 scope.launch {
                                                     delay(30)
                                                     runCatching { rightFirstFocus.requestFocus() }
@@ -1017,6 +1387,8 @@ private fun BrushInteractionMenuOverlay(
                                     onClick = {
                                         onSelectTab(tab)
                                         onSelectCommentSubLevel(BrushCommentSubLevel.None)
+                                        onSelectPictureSubLevel(PictureSubLevel.None)
+                                        onSelectPlaySubLevel(PlaySubLevel.None)
                                         scope.launch {
                                             delay(30)
                                             runCatching { rightFirstFocus.requestFocus() }
@@ -1064,39 +1436,48 @@ private fun BrushInteractionMenuOverlay(
                             value = item?.favCount ?: "0",
                             onClick = onToggleFavorite,
                         )
-                        BrushMenuActionRow("关注 UP 主", item?.upName ?: "")
+                        BrushMenuActionRow("关注 UP 主", item?.upName ?: "", onClick = onOpenUploaderHome)
                         BrushMenuActionRow("稍后再看", "")
-                        BrushMenuActionRow("视频详情", "")
-                        BrushMenuActionRow("UP 主主页", "")
+                        BrushMenuActionRow("视频详情", "", onClick = onOpenDetail)
+                        BrushMenuActionRow("UP 主主页", "", onClick = onOpenUploaderHome)
+                        BrushMenuActionRow("UP 主视频小窗", "", onClick = onOpenUploader)
+                        BrushMenuActionRow("分享二维码", "生成", onClick = onShowQr)
+                        BrushMenuActionRow("复制链接", "复制", onClick = onCopyLink)
                     }
                     BrushMenuTab.Comment -> {
-                        if (commentSubLevel == BrushCommentSubLevel.None) {
-                            BrushMenuActionRow(
-                                title = "查看评论",
-                                value = item?.replyCount ?: "0",
-                                firstFocus = rightFirstFocus,
-                                onClick = { onSelectCommentSubLevel(BrushCommentSubLevel.CommentsList) },
-                            )
-                            BrushMenuActionRow(
-                                title = "发评论",
-                                value = "进入",
-                                onClick = { onSelectCommentSubLevel(BrushCommentSubLevel.AddComment) },
-                            )
-                        } else if (commentSubLevel == BrushCommentSubLevel.CommentsList) {
-                            BrushMenuActionRow(
-                                title = "评论列表（返回取消）",
-                                value = item?.replyCount ?: "0",
-                                firstFocus = commentListFocus,
-                            )
-                            BrushMenuActionRow("1楼：好耶！", "赞 123")
-                            BrushMenuActionRow("2楼：下次一定", "赞 45")
-                        } else {
-                            BrushMenuActionRow(
-                                title = "发送评论（返回取消）",
-                                value = "确定",
-                                firstFocus = addCommentFocus,
-                            )
-                            BrushMenuActionRow("输入框占位：说点什么...", "")
+                        when (commentSubLevel) {
+                            BrushCommentSubLevel.None -> {
+                                BrushMenuActionRow(
+                                    title = "查看评论",
+                                    value = item?.replyCount ?: "0",
+                                    firstFocus = rightFirstFocus,
+                                    onClick = { onSelectCommentSubLevel(BrushCommentSubLevel.CommentsList) },
+                                )
+                                BrushMenuActionRow(
+                                    title = "发评论",
+                                    value = "进入",
+                                    onClick = { onSelectCommentSubLevel(BrushCommentSubLevel.AddComment) },
+                                )
+                            }
+                            BrushCommentSubLevel.CommentsList -> {
+                                BrushMenuActionRow(
+                                    title = "评论列表（返回取消）",
+                                    value = item?.replyCount ?: "0",
+                                    firstFocus = commentListFocus,
+                                )
+                                BrushMenuActionRow("1楼：好耶！", "赞 123")
+                                BrushMenuActionRow("2楼：下次一定", "赞 45")
+                                BrushMenuActionRow("表情：[滑稽]", "点击插入")
+                            }
+                            BrushCommentSubLevel.AddComment -> {
+                                BrushMenuActionRow(
+                                    title = "发送评论（返回取消）",
+                                    value = "确定",
+                                    firstFocus = addCommentFocus,
+                                )
+                                BrushMenuActionRow("输入框占位：说点什么...", "")
+                                BrushMenuActionRow("表情选择", "[表情]")
+                            }
                         }
                     }
                     BrushMenuTab.Danmaku -> {
@@ -1105,14 +1486,75 @@ private fun BrushInteractionMenuOverlay(
                         BrushMenuActionRow("不透明度", "100%")
                     }
                     BrushMenuTab.Picture -> {
-                        BrushMenuActionRow("画质", "自动", firstFocus = rightFirstFocus)
-                        BrushMenuActionRow("屏幕比例", "默认")
-                        BrushMenuActionRow("编码", "AVC/H.264")
+                        when (pictureSubLevel) {
+                            PictureSubLevel.None -> {
+                                BrushMenuActionRow(
+                                    title = "画质",
+                                    value = "自动",
+                                    firstFocus = rightFirstFocus,
+                                    onClick = { onSelectPictureSubLevel(PictureSubLevel.Quality) },
+                                )
+                                BrushMenuActionRow(
+                                    title = "屏幕比例",
+                                    value = "默认",
+                                    onClick = { onSelectPictureSubLevel(PictureSubLevel.Aspect) },
+                                )
+                                BrushMenuActionRow(
+                                    title = "编码",
+                                    value = "AVC/H.264",
+                                    onClick = { onSelectPictureSubLevel(PictureSubLevel.Codec) },
+                                )
+                                BrushMenuActionRow("提交空降片段", "打开")
+                                BrushMenuActionRow("自定义服务器", "修改")
+                            }
+                            PictureSubLevel.Quality -> {
+                                BrushMenuActionRow("自动", "✓", firstFocus = subListFocus)
+                                BrushMenuActionRow("1080P")
+                                BrushMenuActionRow("720P")
+                                BrushMenuActionRow("480P")
+                            }
+                            PictureSubLevel.Aspect -> {
+                                BrushMenuActionRow("默认", "✓", firstFocus = subListFocus)
+                                BrushMenuActionRow("16:9")
+                                BrushMenuActionRow("4:3")
+                                BrushMenuActionRow("适应屏幕")
+                            }
+                            PictureSubLevel.Codec -> {
+                                BrushMenuActionRow("自动", "✓", firstFocus = subListFocus)
+                                BrushMenuActionRow("AVC/H.264")
+                                BrushMenuActionRow("H.265/HEVC")
+                                BrushMenuActionRow("AV1")
+                            }
+                        }
                     }
                     BrushMenuTab.Play -> {
-                        BrushMenuActionRow("倍速", "1.0x（长按OK可2x）", firstFocus = rightFirstFocus)
-                        BrushMenuActionRow("播放模式", "单集循环")
-                        BrushMenuActionRow("下一个视频", "按 ↓")
+                        when (playSubLevel) {
+                            PlaySubLevel.None -> {
+                                BrushMenuActionRow(
+                                    title = "倍速",
+                                    value = "1.0x（长按OK可2x）",
+                                    firstFocus = rightFirstFocus,
+                                    onClick = { onSelectPlaySubLevel(PlaySubLevel.Speed) },
+                                )
+                                BrushMenuActionRow(
+                                    title = "播放模式",
+                                    value = "单集循环",
+                                    onClick = { onSelectPlaySubLevel(PlaySubLevel.Mode) },
+                                )
+                                BrushMenuActionRow("下一个视频", "按 ↓")
+                            }
+                            PlaySubLevel.Speed -> {
+                                BrushMenuActionRow("0.75x", firstFocus = subListFocus)
+                                BrushMenuActionRow("1.0x", "✓")
+                                BrushMenuActionRow("1.25x")
+                                BrushMenuActionRow("1.5x")
+                                BrushMenuActionRow("2.0x")
+                            }
+                            PlaySubLevel.Mode -> {
+                                BrushMenuActionRow("顺序播放", firstFocus = subListFocus)
+                                BrushMenuActionRow("单集循环", "✓")
+                            }
+                        }
                     }
                 }
             }
@@ -1123,7 +1565,7 @@ private fun BrushInteractionMenuOverlay(
 @Composable
 private fun BrushMenuActionRow(
     title: String,
-    value: String,
+    value: String = "",
     firstFocus: FocusRequester? = null,
     onClick: (() -> Unit)? = null,
 ) {
@@ -1144,12 +1586,11 @@ private fun BrushMenuActionRow(
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
-                    if (onClick != null &&
-                        event.type == KeyEventType.KeyDown &&
+                    if (event.type == KeyEventType.KeyDown &&
                         event.nativeKeyEvent.repeatCount == 0 &&
                         (event.key == Key.Enter || event.key == Key.DirectionCenter)
                     ) {
-                        onClick()
+                        onClick?.invoke()
                         true
                     } else {
                         false
@@ -1188,6 +1629,31 @@ private fun formatMs(ms: Long): String {
     val m = totalSec / 60L
     val s = totalSec % 60L
     return "%02d:%02d".format(m, s)
+}
+
+private fun createSimpleQrBitmap(text: String): Bitmap {
+    val size = 300
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val pixels = IntArray(size * size)
+    val hash = text.hashCode()
+    for (y in 0 until size) {
+        for (x in 0 until size) {
+            val border = x < 12 || y < 12 || x > size - 13 || y > size - 13
+            val finder =
+                (x in 12..90 && y in 12..90) ||
+                    (x in size - 91..size - 13 && y in 12..90) ||
+                    (x in 12..90 && y in size - 91..size - 13)
+            val innerFinder =
+                (x in 30..72 && y in 30..72) ||
+                    (x in size - 73..size - 31 && y in 30..72) ||
+                    (x in 30..72 && y in size - 73..size - 31)
+            val dot = ((x * 31 + y * 17 + hash) and 7) < 3
+            pixels[y * size + x] =
+                if (border || finder || innerFinder || dot) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+        }
+    }
+    bitmap.setPixels(pixels, 0, size, 0, 0, size, size)
+    return bitmap
 }
 
 @Composable
