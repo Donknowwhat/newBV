@@ -44,6 +44,7 @@ import dev.frost819.newbv.core.focus.touchClickable
 fun BrushVideoSettingContent() {
     val context = LocalContext.current
 
+    var brushEnabled by remember { mutableStateOf(BrushVideoPrefs.isEnabled(context)) }
     var portraitQ by remember { mutableIntStateOf(BrushVideoPrefs.portraitQuality(context)) }
     var landscapeQ by remember { mutableIntStateOf(BrushVideoPrefs.landscapeQuality(context)) }
     var codec by remember { mutableStateOf(BrushVideoPrefs.codecMode(context)) }
@@ -85,6 +86,16 @@ fun BrushVideoSettingContent() {
             color = Color(0xFFB8C4D4),
             fontSize = 12.sp,
             modifier = Modifier.padding(bottom = 6.dp),
+        )
+
+        BrushSettingToggleRow(
+            title = "开启刷一刷",
+            subtitle = if (brushEnabled) "首页显示刷一刷入口" else "隐藏刷一刷入口",
+            checked = brushEnabled,
+            onChange = {
+                brushEnabled = it
+                BrushVideoPrefs.setEnabled(context, it)
+            },
         )
 
         BrushSettingCycleRow(
